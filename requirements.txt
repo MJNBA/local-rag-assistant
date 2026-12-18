@@ -1,0 +1,18 @@
+# ================= 本地知识库 RAG 助手 · 依赖清单 =================
+# 目标环境：Python 3.9+（推荐 3.9 / 3.10 / 3.11 / 3.12）
+#
+# 说明：
+# - requests    调用百炼 OpenAI 兼容接口（大模型 + 向量化），轻量无重依赖
+# - numpy       向量运算与相似度检索（用 NumPy 实现极简向量检索，便于理解原理）
+# - langchain-text-splitters  文档分块器（参考 llm-universe 的 LangChain 用法）
+# - pypdf       PDF 文档解析
+# - python-dotenv  读取 .env 配置
+# - streamlit   图形界面
+# ================================================================
+
+requests>=2.31.0,<3.0.0
+numpy>=1.24.0,<2.0.0
+langchain-text-splitters>=0.3.0,<1.0.0
+pypdf>=4.0.0,<6.0.0
+python-dotenv>=1.0.0,<2.0.0
+streamlit>=1.28.0,<1.42.0

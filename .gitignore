@@ -1,0 +1,30 @@
+# Python 虚拟环境
+.venv/
+venv/
+env/
+
+# Python 缓存
+__pycache__/
+*.py[cod]
+*.egg-info/
+
+# 敏感配置（真实 API Key 不要提交）
+.env
+
+# 生成的本地索引（可重新构建）
+data/index/*
+!data/index/.gitkeep
+
+# 用户上传的文档
+data/uploads/*
+!data/uploads/.gitkeep
+
+# 安装日志
+pip_install.log
+pip_streamlit.log
+streamlit_run.log
+
+# 系统与编辑器
+.DS_Store
+.idea/
+.vscode/
