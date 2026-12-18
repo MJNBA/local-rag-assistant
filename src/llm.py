@@ -2,7 +2,7 @@
 """大模型生成模块：根据“问题 + 检索到的上下文”生成答案。
 
 两种实现：
-1. DashScopeLLM：直接调用百炼 OpenAI 兼容接口（Qwen），做真正的生成式问答。
+1. OpenAICompatLLM：调用 OpenAI 兼容接口（默认 DeepSeek，也可切到百炼）。
 2. OfflineLLM：离线演示，直接回显检索到的原文片段，证明“检索”环节已跑通。
 """
 from __future__ import annotations
@@ -26,22 +26,27 @@ def _build_messages(context: str, question: str) -> list[dict]:
     ]
 
 
-class DashScopeLLM:
-    """百炼 Qwen（OpenAI 兼容接口）。"""
+class OpenAICompatLLM:
+    """OpenAI 兼容对话接口（DeepSeek / 百炼均可）。"""
+
+    def __init__(self, base_url: str, api_key: str, model: str) -> None:
+        self.base_url = base_url.rstrip("/")
+        self.api_key = api_key
+        self.model = model
 
     def generate(self, context: str, question: str) -> str:
         response = requests.post(
-            f"{config.DASHSCOPE_BASE_URL}/chat/completions",
-            headers={"Authorization": f"Bearer {config.DASHSCOPE_API_KEY}"},
+            f"{self.base_url}/chat/completions",
+            headers={"Authorization": f"Bearer {self.api_key}"},
             json={
-                "model": config.LLM_MODEL,
+                "model": self.model,
                 "messages": _build_messages(context, question),
             },
             timeout=60,
         )
         if response.status_code != 200:
             raise RuntimeError(
-                f"百炼生成失败：HTTP {response.status_code} {response.text[:300]}"
+                f"大模型生成失败：HTTP {response.status_code} {response.text[:300]}"
             )
         return response.json()["choices"][0]["message"]["content"].strip()
 
@@ -54,7 +59,7 @@ class OfflineLLM:
 
 
 def get_llm():
-    """按是否配置 API Key 返回对应的大模型。"""
-    if config.HAS_API_KEY:
-        return DashScopeLLM()
+    """按配置返回对话模型：有 Key 用 OpenAI 兼容接口，否则离线回显。"""
+    if config.LLM_ENABLED:
+        return OpenAICompatLLM(config.LLM_BASE_URL, config.LLM_API_KEY, config.LLM_MODEL)
     return OfflineLLM()
