@@ -2,8 +2,8 @@
 """向量化模块：把文本变成可用于检索的数值向量。
 
 提供两种实现：
-1. DashScopeEmbedder：直接调用百炼 OpenAI 兼容接口（text-embedding-v3），
-   得到真实语义向量（推荐，需配置 DASHSCOPE_API_KEY）。
+1. OpenAICompatEmbedder：调用百炼 text-embedding-v3（OpenAI 兼容接口）。
+   DeepSeek 目前不提供 embedding 接口，因此向量化固定使用百炼。
 2. HashEmbedder：离线“特征哈希”向量，无需 API Key、无需下载模型，
    仅用于演示完整 RAG 流程，检索质量弱于真实语义向量。
 
@@ -28,23 +28,25 @@ def _normalize(vector: np.ndarray) -> np.ndarray:
     return vector / norm
 
 
-class DashScopeEmbedder:
+class OpenAICompatEmbedder:
     """百炼文本向量（OpenAI 兼容接口）。"""
 
-    def _headers(self) -> dict:
-        return {"Authorization": f"Bearer {config.DASHSCOPE_API_KEY}"}
+    def __init__(self) -> None:
+        self.base_url = config.EMBEDDING_BASE_URL.rstrip("/")
+        self.api_key = config.EMBEDDING_API_KEY
+        self.model = config.EMBEDDING_MODEL
 
     def embed(self, texts: list[str]) -> np.ndarray:
         """批量向量化文档文本。"""
         response = requests.post(
-            f"{config.DASHSCOPE_BASE_URL}/embeddings",
-            headers=self._headers(),
-            json={"model": config.EMBEDDING_MODEL, "input": texts},
+            f"{self.base_url}/embeddings",
+            headers={"Authorization": f"Bearer {self.api_key}"},
+            json={"model": self.model, "input": texts},
             timeout=60,
         )
         if response.status_code != 200:
             raise RuntimeError(
-                f"百炼向量化失败：HTTP {response.status_code} {response.text[:300]}"
+                f"向量化失败：HTTP {response.status_code} {response.text[:300]}"
             )
         items = response.json()["data"]
         # 服务端返回顺序理论上与 input 一致，这里按 index 排序更稳妥
@@ -95,7 +97,7 @@ class HashEmbedder:
 
 
 def get_embedder():
-    """按是否配置 API Key 返回对应的向量化器。"""
-    if config.HAS_API_KEY:
-        return DashScopeEmbedder()
+    """按是否配置百炼 Key 返回对应的向量化器。"""
+    if config.EMBEDDING_ENABLED:
+        return OpenAICompatEmbedder()
     return HashEmbedder()
