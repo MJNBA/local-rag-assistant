@@ -68,9 +68,6 @@ def query(
 
 def describe_mode() -> str:
     """返回当前运行模式的说明，便于日志与界面展示。"""
-    if config.HAS_API_KEY:
-        return (
-            f"百炼模式（embedding={config.EMBEDDING_MODEL}, "
-            f"llm={config.LLM_MODEL}）"
-        )
-    return "离线演示模式（未配置 DASHSCOPE_API_KEY，向量与回答均为本地模拟）"
+    llm_part = f"{config.MODE}（{config.LLM_MODEL}）" if config.LLM_ENABLED else "离线回显"
+    emb_part = config.EMBEDDING_MODEL if config.EMBEDDING_ENABLED else "离线哈希向量"
+    return f"LLM={llm_part} | 向量={emb_part}"
