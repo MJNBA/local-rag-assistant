@@ -31,14 +31,16 @@ RAG 的核心理念：**在大模型回答之前，先从你自己的知识库�
 拼接上下文 → ⑤ 大模型生成答案
 ```
 
-支持两种运行模式：
+支持三种运行模式（`MODE`）：
 
-| 模式 | 触发条件 | 向量化 | 生成答案 |
+| 模式 | 对话（LLM） | 向量化（Embedding） | 是否需要 Key |
 |---|---|---|---|
-| 百炼模式 | 配置了 `DASHSCOPE_API_KEY` | 百炼 `text-embedding-v3` 语义向量 | 百炼 `qwen-plus` 生成式回答 |
-| 离线演示模式 | 未配置 Key（默认） | 本地特征哈希向量 | 回显检索到的原文片段 |
+| `deepseek`（默认） | DeepSeek `deepseek-flash` | 百炼 `text-embedding-v3` | DeepSeek Key；百炼 Key 可选 |
+| `dashscope` | 百炼 `qwen-plus` | 百炼 `text-embedding-v3` | 百炼 Key |
+| `offline` | 回显检索原文 | 本地特征哈希向量 | 无需 Key |
 
-**没配置 API Key 也能跑通全流程**，适合先看效果、验证代码；配置 Key 后即切换为真实语义检索与生成。
+> 说明：DeepSeek 目前**不提供文本向量化（embedding）接口**，因此 `deepseek` 模式的向量化仍走百炼；
+> 没有百炼 Key 时自动回退为“离线哈希向量”，整条 RAG 流程依然可以跑通。
 
 ---
 
@@ -58,7 +60,7 @@ RAG_system/
 │   ├── splitter.py            # 文本分块（LangChain 递归分块器）
 │   ├── embeddings.py          # 向量化（百炼 / 离线哈希）
 │   ├── vectorstore.py         # 本地向量库（NumPy 实现）
-│   ├── llm.py                 # 大模型生成（百炼 / 离线回显）
+│   ├── llm.py                 # 大模型生成（DeepSeek / 百炼 / 离线回显）
 │   └── rag.py                 # 主流程编排
 └── data/
     ├── documents/             # 示例知识库文档
@@ -92,21 +94,23 @@ python -m venv .venv
 pip install -r requirements.txt -i https://mirrors.aliyun.com/pypi/simple/
 ```
 
-### 2. 配置（可选，不配置也能跑）
+### 2. 配置（不配置也能跑）
 
 ```bash
 # 复制配置模板
 copy .env.example .env
 ```
 
-编辑 `.env`，填入阿里云百炼 API Key：
+编辑 `.env`。**默认模式是 DeepSeek**，最少只需要填一个 DeepSeek Key：
 
 ```ini
-DASHSCOPE_API_KEY=sk-xxxxxxxxxxxxxxxx
+MODE=deepseek
+DEEPSEEK_API_KEY=sk-你的DeepSeek密钥
 ```
 
-> 获取方式：登录阿里云百炼控制台，创建 API Key。
-> 不填 Key 则自动进入**离线演示模式**。
+- DeepSeek Key 申请：https://platform.deepseek.com/api_keys
+- 想要更好的检索效果，再补一个百炼 Key（用于向量化）：`DASHSCOPE_API_KEY=sk-你的百炼密钥`
+- 两个 Key 都不填时，自动进入**离线演示模式**，也能跑通全流程
 
 ### 3. 建库
 
@@ -145,7 +149,8 @@ streamlit run app.py
 两点说明：
 
 1. 原项目通过 `dashscope` SDK 与 LangChain 封装调用百炼；本项目为降低依赖安装风险，
-   **直接调用百炼的 OpenAI 兼容接口**（`https://dashscope.aliyuncs.com/compatible-mode/v1`）。
+   **直接调用 OpenAI 兼容接口**：对话默认走 DeepSeek（`https://api.deepseek.com`），
+   向量化走百炼（`https://dashscope.aliyuncs.com/compatible-mode/v1`）。
 2. 原项目使用专业向量库；本项目为便于理解与跑通，**用 NumPy 矩阵内积实现向量检索**，
    公式直观。数据量大后，可平滑替换为 FAISS / Milvus。
 
@@ -154,27 +159,30 @@ streamlit run app.py
 ## 六、常见问题
 
 **Q1：没有 API Key 能跑吗？**
-能。默认进入离线演示模式，完整跑通「加载 → 分块 → 向量化 → 检索 → 回答」全流程。
+能。把 `MODE` 设为 `offline`，或直接不填任何 Key，整条「加载 → 分块 → 向量化 → 检索 → 回答」流程都能跑通。
 
-**Q2：离线模式的检索结果看起来不准？**
-正常。离线模式用的是轻量特征哈希向量，只用于演示流程；配置百炼 Key 后使用真实语义向量，检索效果会明显提升。
+**Q2：默认 DeepSeek 模式，向量化为什么还用百炼？**
+因为 DeepSeek 目前没有 embedding 接口；本项目向量化固定用百炼 `text-embedding-v3`，没百炼 Key 则回退离线哈希向量。
 
-**Q3：切换模式后提示“向量维度不匹配”？**
-请在配置 Key 后重新运行一次 `python scripts/build_index.py` 重建索引。
+**Q3：如何切换模式？**
+修改 `.env` 里的 `MODE`（`deepseek` / `dashscope` / `offline`）。切换模式后建议重新运行一次建库脚本。
 
-**Q4：想让回答更聚焦？**
+**Q4：切换向量化方案后提示“向量维度不匹配”？**
+请重新运行 `python scripts/build_index.py` 重建索引。
+
+**Q5：想让回答更聚焦？**
 可调整 `.env` 中的 `TOP_K`（召回数量）、`CHUNK_SIZE`（块大小）、`CHUNK_OVERLAP`（重叠长度）。
 
-**Q5：能换其他 OpenAI 兼容服务吗？**
-可以。在 `.env` 中修改 `DASHSCOPE_BASE_URL` 与 `LLM_MODEL` / `EMBEDDING_MODEL` 即可
-（例如 DeepSeek、Moonshot 等兼容接口）。
+**Q6：能换其他 OpenAI 兼容服务吗？**
+可以。对话改 `DEEPSEEK_BASE_URL` + `LLM_MODEL`；向量化改 `DASHSCOPE_BASE_URL` + `EMBEDDING_MODEL`。
 
 ---
 
 ## 七、参考与致谢
 
 - [datawhalechina/llm-universe](https://github.com/datawhalechina/llm-universe)：本项目学习并参考其 RAG 实现思路。
+- [DeepSeek API Docs](https://api-docs.deepseek.com/zh-cn/)：对话模型接口。
 - [LangChain Text Splitters](https://python.langchain.com/docs/concepts/text_splitters/)：文本分块。
-- [阿里云百炼 OpenAI 兼容接口](https://help.aliyun.com/zh/model-studio/)：大模型与向量化服务。
+- [阿里云百炼 OpenAI 兼容接口](https://help.aliyun.com/zh/model-studio/)：向量化服务。
 
 > 本项目为学习笔记，仅供学习交流使用。
