@@ -102,18 +102,26 @@ class VectorStore:
         # 稠密相似度（已归一化向量做内积 = 余弦相似度）
         dense = self.vectors @ query_vector
 
+        # 相似度阈值只作用于稠密余弦（0~1 区间，语义可解释）；
+        # 若作用在 RRF 融合分（约 0.03 量级）上，设 0.5 会全被过滤后静默回退。
+        allowed = threshold_filter(dense, config.SIM_THRESHOLD)
+        if not allowed:
+            allowed = [int(i) for i in np.argsort(-dense)[: config.CANDIDATE_POOL]]
+        allowed_set = set(allowed)
+
         if config.RETRIEVAL_STRATEGY == "hybrid" and self.bm25 is not None:
             scores = rrf_fuse(dense, self.bm25.scores(query))
         else:
             scores = dense
 
-        candidates = threshold_filter(scores, config.SIM_THRESHOLD)
+        candidates = [int(i) for i in np.argsort(-scores) if int(i) in allowed_set]
         if not candidates:
             candidates = [int(i) for i in np.argsort(-scores)[: config.CANDIDATE_POOL]]
+        candidates = candidates[: config.CANDIDATE_POOL]
 
         if config.MMR_ENABLED and len(candidates) > k:
             selected = mmr_select(
-                candidates[: config.CANDIDATE_POOL],
+                candidates,
                 self.vectors,
                 scores,
                 lambda_=config.MMR_LAMBDA,
@@ -123,6 +131,10 @@ class VectorStore:
             selected = candidates[:k]
 
         return [
-            {"score": float(scores[idx]), "chunk": self.chunks[idx]}
+            {
+                "score": float(scores[idx]),
+                "dense": float(dense[idx]),
+                "chunk": self.chunks[idx],
+            }
             for idx in selected
         ]

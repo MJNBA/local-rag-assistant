@@ -33,3 +33,19 @@ def test_mmr_select_top_k():
     selected = mmr_select([0, 1, 2], vectors, scores, lambda_=0.7, top_k=2)
     assert len(selected) == 2
     assert 0 in selected
+
+
+def test_mmr_select_normalizes_relevance_scale():
+    # RRF 尺度的小分数（约 0.03 量级）下，若不做归一化，多样性项会主导，
+    # 使 MMR 错选“最不相关但正交”的候选；归一化后应选中高相关的 1 号。
+    vectors = np.array(
+        [
+            [1.0, 0.0, 0.0],          # 0：最高相关，先被选中
+            [0.9, 0.43589, 0.0],      # 1：次高相关，但与 0 相似度 0.9
+            [0.0, 1.0, 0.0],          # 2：低相关但正交
+        ],
+        dtype=np.float32,
+    )
+    scores = np.array([0.0328, 0.0327, 0.0200], dtype=np.float32)
+    selected = mmr_select([0, 1, 2], vectors, scores, lambda_=0.7, top_k=2)
+    assert selected == [0, 1]

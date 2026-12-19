@@ -99,11 +99,21 @@ def mmr_select(
 ) -> list[int]:
     """从候选中用 MMR 选出 top_k：相关性 (lambda) 与多样性 (1-lambda) 平衡。
 
-    vectors 需为已 L2 归一化的矩阵，用于计算两两余弦相似度。
+    vectors 需为已 L2 归一化的矩阵；scores 先做 min-max 归一化到 [0,1]，
+    避免 hybrid 下 RRF 分数（约 0.03 量级）与余弦相似度（0~1）尺度错配，
+    否则多样性项会主导、把高相关候选挤掉。
     """
     candidates = list(candidates)
     if not candidates:
         return []
+
+    scores = np.asarray(scores, dtype=np.float32)
+    lo = float(scores[candidates].min()) if candidates else 0.0
+    hi = float(scores[candidates].max()) if candidates else 1.0
+    if hi - lo > 1e-8:
+        relevance = (scores - lo) / (hi - lo)
+    else:
+        relevance = np.ones_like(scores)
 
     selected: list[int] = []
     remaining = set(candidates)
@@ -111,12 +121,12 @@ def mmr_select(
         best_index = -1
         best_value = float("-inf")
         for i in remaining:
-            relevance = float(scores[i])
+            rel = float(relevance[i])
             diversity = 0.0
             if selected:
                 sims = [float(np.dot(vectors[i], vectors[j])) for j in selected]
                 diversity = max(sims)
-            value = lambda_ * relevance - (1.0 - lambda_) * diversity
+            value = lambda_ * rel - (1.0 - lambda_) * diversity
             if value > best_value:
                 best_value = value
                 best_index = i
