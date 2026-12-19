@@ -34,19 +34,35 @@ class OpenAICompatLLM:
         self.api_key = api_key
         self.model = model
 
-    def chat(self, messages: list[dict], temperature: float = 0.2) -> str:
-        """通用对话接口：传入完整 messages，返回助手回复文本。"""
+    def _post(self, messages: list[dict], temperature: float, tools: list[dict] | None = None) -> dict:
+        """发送请求并返回完整 assistant message（含 content / tool_calls）。"""
+        payload: dict = {
+            "model": self.model,
+            "messages": messages,
+            "temperature": temperature,
+        }
+        if tools:
+            payload["tools"] = tools
+            payload["tool_choice"] = "auto"
         response = requests.post(
             f"{self.base_url}/chat/completions",
             headers={"Authorization": f"Bearer {self.api_key}"},
-            json={"model": self.model, "messages": messages, "temperature": temperature},
+            json=payload,
             timeout=60,
         )
         if response.status_code != 200:
             raise RuntimeError(
                 f"大模型生成失败：HTTP {response.status_code} {response.text[:300]}"
             )
-        return response.json()["choices"][0]["message"]["content"].strip()
+        return response.json()["choices"][0]["message"]
+
+    def chat(self, messages: list[dict], temperature: float = 0.2) -> str:
+        """通用对话接口：返回助手回复文本。"""
+        return (self._post(messages, temperature).get("content") or "").strip()
+
+    def chat_with_tools(self, messages: list[dict], tools: list[dict], temperature: float = 0.2) -> dict:
+        """原生 Tool Calling：返回完整 message，含 tool_calls。"""
+        return self._post(messages, temperature, tools=tools)
 
     def generate(self, context: str, question: str) -> str:
         return self.chat(_build_messages(context, question))

@@ -1,13 +1,15 @@
 # -*- coding: utf-8 -*-
-"""轻量 Agent：工具调用 + 多轮对话（简化 ReAct 循环）。
+"""轻量 Agent：原生 Tool Calling + 多轮对话（简化 ReAct 循环）。
 
-离线（无 LLM Key）时直接走 RAG 检索回显；配置 LLM Key 后进入“思考-行动”循环：
-模型先决定调用哪个工具（或直接回答），执行工具后把结果喂回模型，直到给出答案。
+离线（无 LLM Key）时直接走 RAG 检索回显；配置 LLM Key 后，使用模型原生
+tool_calls 能力调用工具（知识库检索 / 计算器 / 当前时间），最多 N 步给出答案。
 """
 from __future__ import annotations
 
+import ast
 import datetime
 import json
+import operator
 import re
 
 from . import config
@@ -15,32 +17,81 @@ from .llm import get_llm
 from .rag import retrieve
 
 AGENT_SYSTEM_PROMPT = (
-    "你是一个会使用工具的知识库助手。可调用工具：\n"
-    "1. search_knowledge_base(query)：检索本地知识库，query 为检索词。\n"
-    "2. calculator(expression)：计算算术表达式，如 (3+5)*2。\n"
-    "3. current_time()：获取当前日期时间。\n\n"
-    "请严格按照 JSON 输出，不要输出多余文字：\n"
-    '调用工具：{"action":"tool","name":"工具名","args":{...}}\n'
-    '直接回答：{"action":"answer","answer":"你的回答"}\n'
+    "你是一个会使用工具的知识库助手。可调用工具：search_knowledge_base（检索知识库）、"
+    "calculator（算术计算）、current_time（当前时间）。优先先检索再回答；"
+    "若知识库中没有相关内容，请明确说明，不要编造。"
 )
 
-TOOLS = [
+AGENT_TOOLS = [
     {
-        "name": "search_knowledge_base",
-        "description": "在本地知识库中检索与问题相关的资料",
-        "parameters": {"query": {"type": "string", "description": "检索关键词或问题"}},
+        "type": "function",
+        "function": {
+            "name": "search_knowledge_base",
+            "description": "在本地知识库中检索与问题相关的资料，返回原文片段",
+            "parameters": {
+                "type": "object",
+                "properties": {"query": {"type": "string", "description": "检索关键词或问题"}},
+                "required": ["query"],
+            },
+        },
     },
     {
-        "name": "calculator",
-        "description": "计算算术表达式",
-        "parameters": {"expression": {"type": "string", "description": "如 (3+5)*2"}},
+        "type": "function",
+        "function": {
+            "name": "calculator",
+            "description": "计算算术表达式，仅支持数字与 + - * / 和括号",
+            "parameters": {
+                "type": "object",
+                "properties": {"expression": {"type": "string", "description": "如 (3+5)*2"}},
+                "required": ["expression"],
+            },
+        },
     },
     {
-        "name": "current_time",
-        "description": "获取当前日期时间",
-        "parameters": {},
+        "type": "function",
+        "function": {
+            "name": "current_time",
+            "description": "获取当前日期时间",
+            "parameters": {"type": "object", "properties": {}},
+        },
     },
 ]
+
+MAX_HISTORY_MESSAGES = 10
+
+_BINOPS = {
+    ast.Add: operator.add,
+    ast.Sub: operator.sub,
+    ast.Mult: operator.mul,
+    ast.Div: operator.truediv,
+}
+_UNARY = {ast.UAdd: operator.pos, ast.USub: operator.neg}
+
+
+def _safe_math(expression: str) -> float:
+    """用 AST 白名单安全计算：禁止函数调用、变量、幂运算，限制长度，避免超大整数卡死。"""
+    if not expression or len(expression) > 100:
+        raise ValueError("表达式为空或过长")
+    if not re.fullmatch(r"[0-9+\-*/().\s]+", expression):
+        raise ValueError("含非法字符")
+    tree = ast.parse(expression, mode="eval")
+
+    def _eval(node):
+        if isinstance(node, ast.Expression):
+            return _eval(node.body)
+        if isinstance(node, ast.Constant) and isinstance(node.value, (int, float)):
+            return node.value
+        if isinstance(node, ast.BinOp) and type(node.op) in _BINOPS:
+            left = _eval(node.left)
+            right = _eval(node.right)
+            if isinstance(node.op, ast.Div) and right == 0:
+                raise ZeroDivisionError("除以 0")
+            return _BINOPS[type(node.op)](left, right)
+        if isinstance(node, ast.UnaryOp) and type(node.op) in _UNARY:
+            return _UNARY[type(node.op)](_eval(node.operand))
+        raise ValueError("不支持的表达式")
+
+    return _eval(tree)
 
 
 def run_tool(name: str, args: dict) -> str:
@@ -57,39 +108,17 @@ def run_tool(name: str, args: dict) -> str:
         )
     if name == "calculator":
         expression = str(args.get("expression", ""))
-        if not re.fullmatch(r"[0-9+\-*/(). %]+", expression):
-            return "错误：表达式含非法字符，仅支持数字与 + - * / ( )"
         try:
-            return str(eval(expression, {"__builtins__": {}}, {}))  # noqa: S307
+            return str(_safe_math(expression))
         except Exception as exc:  # noqa: BLE001
-            return f"计算错误：{exc}"
+            return f"错误：{exc}"
     if name == "current_time":
         return datetime.datetime.now().strftime("%Y-%m-%d %H:%M:%S")
     return f"未知工具：{name}"
 
 
-def parse_action(text: str) -> dict:
-    """从模型输出中解析 JSON 动作，解析失败则视为直接回答。"""
-    text = text.strip()
-    fenced = re.search(r"```(?:json)?\s*(\{.*\})\s*```", text, re.S)
-    if fenced:
-        text = fenced.group(1)
-    else:
-        first = text.find("{")
-        last = text.rfind("}")
-        if first != -1 and last > first:
-            text = text[first:last + 1]
-    try:
-        data = json.loads(text)
-        if isinstance(data, dict) and "action" in data:
-            return data
-    except json.JSONDecodeError:
-        pass
-    return {"action": "answer", "answer": text}
-
-
 class Agent:
-    """多轮工具调用 Agent。"""
+    """多轮工具调用 Agent（原生 tool_calls）。"""
 
     def __init__(self) -> None:
         self.history: list[dict] = []
@@ -117,24 +146,38 @@ class Agent:
 
         trace: list[dict] = []
         for _ in range(max_steps):
-            reply = llm.chat(messages)
-            action = parse_action(reply)
-            if action.get("action") != "tool":
-                answer = str(action.get("answer", reply)).strip()
+            msg = llm.chat_with_tools(messages, AGENT_TOOLS)
+            tool_calls = msg.get("tool_calls") or []
+            content = (msg.get("content") or "").strip()
+
+            if not tool_calls:
+                answer = content or "未能生成回答"
                 self._append(question, answer)
                 return answer, trace
 
-            name = str(action.get("name", ""))
-            args = action.get("args") or {}
-            result = run_tool(name, args)
-            trace.append({"tool": name, "ok": not result.startswith("错误")})
-            messages.append({"role": "assistant", "content": reply})
-            messages.append({"role": "user", "content": f"工具结果：\n{result}"})
+            messages.append(msg)
+            for call in tool_calls:
+                fn = call.get("function") or {}
+                name = str(fn.get("name", ""))
+                try:
+                    args = json.loads(fn.get("arguments") or "{}")
+                except json.JSONDecodeError:
+                    args = {}
+                if not isinstance(args, dict):
+                    args = {}
+                result = run_tool(name, args)
+                trace.append({"tool": name, "ok": not result.startswith("错误")})
+                messages.append(
+                    {"role": "tool", "tool_call_id": call.get("id"), "content": result}
+                )
 
         final = llm.chat(messages + [{"role": "user", "content": "请直接给出最终回答"}])
-        self._append(question, final)
-        return final, trace
+        answer = final or "未能生成回答"
+        self._append(question, answer)
+        return answer, trace
 
     def _append(self, question: str, answer: str) -> None:
         self.history.append({"role": "user", "content": question})
         self.history.append({"role": "assistant", "content": answer})
+        if len(self.history) > MAX_HISTORY_MESSAGES:
+            self.history = self.history[-MAX_HISTORY_MESSAGES:]
