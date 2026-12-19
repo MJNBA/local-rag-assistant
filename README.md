@@ -1,194 +1,185 @@
-# 本地知识库 RAG 助手
+# 本地知识库 RAG 助手（Local RAG Assistant）
 
-一个从零复现、可直接跑通的本地知识库 **RAG（检索增强生成）助手**，参考开源项目
-[datawhalechina/llm-universe](https://github.com/datawhalechina/llm-universe) 的实现思路，
-用于学习「大模型 + 个人知识库」应用开发。
+一个可运行、可评测、可演示的本地知识库检索增强生成（RAG）助手：支持本地/云端 Embedding、DeepSeek 对话、混合检索 + RRF + MMR、轻量 Agent 工具调用与多轮对话，内置评测体系与单元测试。项目默认**离线可跑**，零 API Key 也能完成「加载 → 清洗 → 切块 → 向量化 → 检索 → 生成」全链路演示。
 
-> 学习笔记性质：代码刻意保持简洁、加中文注释，便于阅读 RAG 每一环在做什么。
+![Python](https://img.shields.io/badge/Python-3.9+-blue) ![License](https://img.shields.io/badge/License-MIT-green) ![Tests](https://img.shields.io/badge/Tests-17%20passed-brightgreen)
 
----
+> 亮点：检索层自实现 BM25 词法检索 + 稠密向量，RRF 融合 + MMR 去重；评测集对比显示 **hybrid 策略 Hit@1 提升 33.3%**（0.667 → 1.000）。
 
-## 一、这是什么
+## 架构
 
-RAG 的核心理念：**在大模型回答之前，先从你自己的知识库检索相关资料，把资料一起交给模型**，
-从而让回答有依据、减少“一本正经地胡说八道”。
-
-本项目完整实现了下面这条链路：
-
-```text
-文档(txt/md/pdf)
-   │  ① 文档加载
-   ▼
-文本分块（保留重叠）
-   │  ② 分块
-   ▼
-向量化（转成数值向量）
-   │  ③ 向量化
-   ▼
-本地向量库（NumPy 矩阵）
-   │  ④ 相似度检索
-   ▼
-拼接上下文 → ⑤ 大模型生成答案
+```mermaid
+flowchart LR
+    A[本地文档<br/>txt / md / pdf] --> B[清洗<br/>cleaner]
+    B --> C[切块<br/>splitter]
+    C --> D[向量化<br/>BGE / 百炼 / 哈希]
+    C --> E[词法索引<br/>BM25]
+    D --> F[检索<br/>dense / hybrid]
+    E --> F
+    F --> G[RRF 融合<br/>阈值 + MMR]
+    G --> H{LLM 模式}
+    H -->|DeepSeek| I[流式回答]
+    H -->|离线回显| J[检索片段回显]
+    I --> K[Agent 工具调用<br/>search / calculator / time]
 ```
 
-支持三种运行模式（`MODE`）：
+## 核心特性
 
-| 模式 | 对话（LLM） | 向量化（Embedding） | 是否需要 Key |
-|---|---|---|---|
-| `deepseek`（默认） | DeepSeek `deepseek-flash` | 本地 BGE 模型（默认） | DeepSeek Key（向量无需 Key） |
-| `dashscope` | 百炼 `qwen-plus` | 百炼 `text-embedding-v3` | 百炼 Key |
-| `offline` | 回显检索原文 | 本地特征哈希向量 | 无需 Key |
+- **RAG 全链路**：文档加载、数据清洗、分块、向量化、混合检索、生成，模块解耦，方便替换与评测。
+- **检索优化**：稠密向量 + 自实现 BM25 词法检索，RRF 融合；支持相似度阈值过滤与 MMR 多样性重排。
+- **评测体系**：内置 6 题评测集与检索/生成指标（Hit@k、Recall@k、MRR、关键词覆盖率），可 A/B 对比不同检索策略。
+- **轻量 Agent**：工具调用（知识库检索 / 计算器 / 当前时间）+ 多轮对话，简化 ReAct 循环。
+- **多模式可插拔**：DeepSeek（默认）/ 阿里云百炼 / 离线回显；Embedding 本地 BGE（默认）/ 百炼 / 离线哈希。
+- **可演示界面**：Streamlit 支持上传文档、重建索引、多轮提问，可视化展示检索片段与工具调用轨迹。
+- **工程规范**：pytest 冒烟测试、MIT License、`.env.example` 配置说明、分层模块结构。
 
-> 说明：向量化默认使用**本地开源 BGE 中文模型**（首次联网下载，之后离线运行，无需 API Key）；
-> 也可通过 `EMBEDDING_PROVIDER` 切换为百炼 `text-embedding-v3` 或离线哈希。DeepSeek 不提供 embedding 接口，
-> 因此对话走 DeepSeek、向量化独立选型。
+## 运行模式
 
----
+| 场景 | LLM（对话） | Embedding（向量） | 说明 |
+|------|-------------|-------------------|------|
+| 默认 | DeepSeek | 本地 BGE | 对话走 `deepseek-flash`，向量本地推理、离线可用 |
+| 百炼 | 百炼 qwen | 百炼 text-embedding-v3 | 对话 + 向量都走阿里云百炼 |
+| 离线 | 离线回显 | 离线哈希 | 零 Key 跑通全链路，适合快速验证 |
 
-## 二、项目结构
+> DeepSeek 目前不提供 embedding 接口，因此「默认模式」的向量化仍由本地 BGE 完成；没有安装/下载 BGE 时会自动回退为离线哈希向量。
 
-```text
-RAG_system/
-├── app.py                     # Streamlit 图形界面
-├── requirements.txt           # 依赖清单
-├── .env.example               # 配置模板（复制为 .env 使用）
-├── scripts/
-│   ├── build_index.py         # 建库脚本
-│   └── ask.py                 # 提问脚本
-├── src/
-│   ├── config.py              # 全局配置与运行模式判断
-│   ├── loader.py              # 文档加载（txt/md/pdf）
-│   ├── splitter.py            # 文本分块（LangChain 递归分块器）
-│   ├── embeddings.py          # 向量化（本地 BGE / 百炼 / 离线哈希）
-│   ├── vectorstore.py         # 本地向量库（NumPy 实现）
-│   ├── llm.py                 # 大模型生成（DeepSeek / 百炼 / 离线回显）
-│   └── rag.py                 # 主流程编排
-└── data/
-    ├── documents/             # 示例知识库文档
-    ├── uploads/               # 界面/脚本上传的文档
-    └── index/                 # 生成的本地索引（不提交 Git）
-```
+## 快速开始
 
----
+```powershell
+# 1. 克隆
+git clone https://github.com/MJNBA/local-rag-assistant.git
+cd local-rag-assistant
 
-## 三、环境要求
-
-- Python 3.9 及以上（推荐 3.9 / 3.10 / 3.11 / 3.12）
-- Windows / macOS / Linux 均可
-
----
-
-## 四、快速开始
-
-### 1. 创建虚拟环境并安装依赖
-
-```bash
-cd D:\SSSS\RAG_system
-
-# 创建虚拟环境
+# 2. 建虚拟环境并安装依赖（Windows）
 python -m venv .venv
-
-# 激活（Windows PowerShell）
 .venv\Scripts\Activate.ps1
-
-# 安装依赖（国内可加阿里云镜像）
 pip install -r requirements.txt -i https://mirrors.aliyun.com/pypi/simple/
-```
 
-### 2. 配置（不配置也能跑）
+# 3. 配置（可选）：复制模板并填 Key，不填则离线演示
+Copy-Item .env.example .env
 
-```bash
-# 复制配置模板
-copy .env.example .env
-```
+# 4. 建库（自动清洗 -> 切块 -> 向量化 -> 建 BM25 索引）
+.venv\Scripts\python.exe scripts\build_index.py
 
-编辑 `.env`。**默认模式是 DeepSeek**，最少只需要填一个 DeepSeek Key：
+# 5. 命令行提问
+.venv\Scripts\python.exe scripts\ask.py "RAG 的流程有哪些步骤？"
 
-```ini
-MODE=deepseek
-DEEPSEEK_API_KEY=sk-你的DeepSeek密钥
-```
-
-- DeepSeek Key 申请：https://platform.deepseek.com/api_keys
-- 向量化默认用**本地 BGE 模型**，无需任何 Key；想改用百炼再设 `EMBEDDING_PROVIDER=dashscope` 并填 `DASHSCOPE_API_KEY`
-- 不填 DeepSeek Key 时，对话自动回退为离线回显，整条流程也能跑通
-
-> 首次运行会自动下载 BGE 向量模型到本地缓存（约 100MB）；国内网络可先执行
-> `$env:HF_ENDPOINT='https://hf-mirror.com'` 再跑，下载成功后即为离线可用。
-
-### 3. 建库
-
-```bash
-python scripts/build_index.py
-```
-
-脚本会读取 `data/documents/` 与 `data/uploads/` 下的文档，切块、向量化后写入 `data/index/`。
-
-### 4. 提问
-
-```bash
-python scripts/ask.py "什么是 RAG？它的流程是什么？"
-```
-
-### 5. 启动图形界面（可选）
-
-```bash
+# 6. 打开图形界面
 streamlit run app.py
 ```
 
-浏览器会自动打开页面：左侧上传文档并「重建知识库」，右侧输入问题提问。
+首次使用本地 BGE 时会自动下载 `BAAI/bge-small-zh-v1.5`（约 90 MB），之后完全离线可用；网络受限时可设置镜像：
 
----
+```powershell
+$env:HF_ENDPOINT = "https://hf-mirror.com"
+```
 
-## 五、与 llm-universe 的对应关系
+## 项目结构
 
-| llm-universe 章节 | 本项目对应模块 |
-|---|---|
-| 知识库搭建 / 文档加载 | `src/loader.py` |
-| 文档切分 | `src/splitter.py`（LangChain `RecursiveCharacterTextSplitter`） |
-| 向量数据库 | `src/vectorstore.py`（NumPy 极简实现） |
-| 构建 RAG 应用 | `src/rag.py`（检索 + 拼接 + 生成） |
-| Streamlit 部署 | `app.py` |
+```
+local-rag-assistant/
+├── app.py                      # Streamlit 演示界面（多轮 + Agent 模式）
+├── scripts/
+│   ├── build_index.py          # 建库入口
+│   ├── ask.py                  # 命令行提问
+│   ├── eval_retrieval.py       # 检索评测
+│   └── eval_rag.py             # 端到端生成评测
+├── src/
+│   ├── config.py               # 配置解析与环境变量
+│   ├── loader.py               # 文档加载（txt/md/pdf）
+│   ├── cleaner.py              # 数据清洗（空白/乱码/去重）
+│   ├── splitter.py             # 文本分块
+│   ├── embeddings.py           # 本地 BGE / 百炼 / 哈希向量
+│   ├── retrieval.py            # BM25 / RRF / 阈值 / MMR
+│   ├── vectorstore.py          # 稠密 + 词法混合检索
+│   ├── metrics.py              # 评测指标
+│   ├── llm.py                  # DeepSeek / 百炼 / 离线回显
+│   ├── agent.py                # 轻量 Agent（工具调用 + 多轮）
+│   └── rag.py                  # 管线编排
+├── data/
+│   ├── documents/              # 示例文档（3 篇）
+│   ├── uploads/                # 界面/脚本上传的文档
+│   ├── index/                  # 本地索引（不提交 Git）
+│   └── eval/questions.jsonl    # 评测集（6 题）
+├── tests/                      # pytest 冒烟测试
+├── experiments/                # 评测结果与基线
+├── requirements.txt            # 运行依赖
+├── requirements-dev.txt        # 开发/测试依赖
+└── .env.example                # 配置模板
+```
 
-两点说明：
+## 检索优化
 
-1. 原项目通过 `dashscope` SDK 与 LangChain 封装调用百炼；本项目为降低依赖安装风险，
-   **对话直接调用 DeepSeek OpenAI 兼容接口**（`https://api.deepseek.com`），
-   **向量化默认用本地 BGE 模型**（fastembed + ONNX Runtime，离线可用），可选百炼。
-2. 原项目使用专业向量库；本项目为便于理解与跑通，**用 NumPy 矩阵内积实现向量检索**，
-   公式直观。数据量大后，可平滑替换为 FAISS / Milvus。
+默认 `RETRIEVAL_STRATEGY=hybrid`，在稠密向量之上叠加自实现 BM25 词法检索，用 RRF（Reciprocal Rank Fusion）融合两路分数，再经相似度阈值过滤与 MMR 去重，缓解纯向量检索对专有名词/精确短语的召回不足。
 
----
+在 6 题评测集上的 Top-1 检索对比（`scripts/eval_retrieval.py`）：
 
-## 六、常见问题
+| 策略 | Hit@1 | Recall@1 | MRR |
+|------|-------|----------|-----|
+| dense（纯稠密） | 0.667 | 0.667 | 0.667 |
+| **hybrid（默认）** | **1.000** | **1.000** | **1.000** |
 
-**Q1：没有 API Key 能跑吗？**
-能。把 `MODE` 设为 `offline`，或直接不填任何 Key，整条「加载 → 分块 → 向量化 → 检索 → 回答」流程都能跑通。
+> dense 会把「ReAct 范式」「Transformer 核心机制」错召到 `02-RAG原理.md`；hybrid 的词法匹配修正了这类歧义。
 
-**Q2：向量化默认用什么？**
-默认用本地开源 BGE 中文模型（`bge-small-zh-v1.5`），首次联网下载后离线运行；DeepSeek 没有 embedding 接口，所以对话与向量化分开选型。
+## 评测
 
-**Q3：如何切换模式？**
-修改 `.env` 里的 `MODE`（`deepseek` / `dashscope` / `offline`）。切换模式后建议重新运行一次建库脚本。
+```powershell
+# 检索评测（dense / hybrid 对比，生成 JSON 报告）
+.venv\Scripts\python.exe scripts\eval_retrieval.py --strategy dense
+.venv\Scripts\python.exe scripts\eval_retrieval.py --strategy hybrid
 
-**Q4：切换向量化方案后提示“向量维度不匹配”？**
-请重新运行 `python scripts/build_index.py` 重建索引。
+# 端到端生成评测（离线回显 / 配置 LLM Key 后打分）
+.venv\Scripts\python.exe scripts\eval_rag.py
+```
 
-**Q5：想让回答更聚焦？**
-可调整 `.env` 中的 `TOP_K`（召回数量）、`CHUNK_SIZE`（块大小）、`CHUNK_OVERLAP`（重叠长度）。
+结果基线见 `experiments/baseline.json`，评测设计与说明见 `experiments/README.md`。
 
-**Q6：怎么切换向量化方案？**
-在 `.env` 里改 `EMBEDDING_PROVIDER`：`local`（本地 BGE，默认）/ `dashscope`（百炼）/ `hash`（离线哈希）。切换后重新建库。
+## 轻量 Agent
 
----
+配置 LLM Key 后，界面开启「Agent 模式」即可体验工具调用与多轮对话：
 
-## 七、参考与致谢
+- `search_knowledge_base(query)`：检索本地知识库
+- `calculator(expression)`：算术计算
+- `current_time()`：当前时间
 
-- [datawhalechina/llm-universe](https://github.com/datawhalechina/llm-universe)：本项目学习并参考其 RAG 实现思路。
+模型按「思考 → 行动 → 观察」循环，最多 4 步内给出答案；离线时自动退化为「检索 + 回显」。
+
+## 测试
+
+```powershell
+.venv\Scripts\python.exe -m pytest tests -q
+```
+
+覆盖数据清洗、分块、检索、评测指标与 Agent 工具解析等核心纯函数，当前 **17 passed**。
+
+## 配置说明
+
+主要环境变量见 `.env.example`，核心项如下：
+
+| 变量 | 默认值 | 说明 |
+|------|--------|------|
+| `MODE` | `deepseek` | 运行模式：`deepseek` / `dashscope` / `offline` |
+| `DEEPSEEK_API_KEY` | - | DeepSeek API Key |
+| `DEEPSEEK_MODEL` | `deepseek-flash` | 对话模型（可选 `deepseek-v4-pro`） |
+| `EMBEDDING_PROVIDER` | `local` | 向量方案：`local` / `dashscope` / `hash` |
+| `EMBEDDING_LOCAL_MODEL` | `BAAI/bge-small-zh-v1.5` | 本地向量模型（512 维） |
+| `RETRIEVAL_STRATEGY` | `hybrid` | 检索策略：`dense` / `hybrid` |
+| `SIM_THRESHOLD` | `0.0` | 相似度阈值（低于该值不召回） |
+| `MMR_ENABLED` | `1` | 是否开启 MMR 去重 |
+| `MMR_LAMBDA` | `0.7` | MMR 相关性与多样性权衡 |
+| `CANDIDATE_POOL` | `20` | 融合前候选池大小 |
+| `TOP_K` | `4` | 最终召回条数 |
+
+## 参考
+
+本项目在实现思路上参考了 [datawhalechina/llm-universe](https://github.com/datawhalechina/llm-universe) 的 RAG 教学项目，并在检索、评测、Agent 与工程化上做了扩展：
+
 - [DeepSeek API Docs](https://api-docs.deepseek.com/zh-cn/)：对话模型接口。
 - [BAAI/bge-small-zh-v1.5](https://huggingface.co/BAAI/bge-small-zh-v1.5)：本地中文向量模型（默认）。
 - [fastembed](https://github.com/qdrant/fastembed)：本地向量模型推理运行时（ONNX）。
 - [LangChain Text Splitters](https://python.langchain.com/docs/concepts/text_splitters/)：文本分块。
 - [阿里云百炼 OpenAI 兼容接口](https://help.aliyun.com/zh/model-studio/)：可选云端向量化服务。
 
-> 本项目为学习笔记，仅供学习交流使用。
+## License
+
+[MIT](./LICENSE) © MJNBA
