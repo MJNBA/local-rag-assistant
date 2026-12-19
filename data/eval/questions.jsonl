@@ -1,0 +1,6 @@
+{"question": "RAG 的完整流程有哪些步骤？", "expected_sources": ["02-RAG原理.md"], "keywords": ["文档加载", "文本分块", "向量化", "向量检索", "上下文拼接", "生成答案"]}
+{"question": "什么是检索增强生成？", "expected_sources": ["02-RAG原理.md"], "keywords": ["检索增强生成", "知识库", "减少幻觉", "有据可依"]}
+{"question": "智能体由哪些部分组成？", "expected_sources": ["03-智能体基础.md"], "keywords": ["规划", "工具调用", "记忆", "大模型"]}
+{"question": "什么是 ReAct 范式？", "expected_sources": ["03-智能体基础.md"], "keywords": ["思考", "行动", "工具", "推理"]}
+{"question": "大模型微调有哪些方式？", "expected_sources": ["01-大模型基础.md"], "keywords": ["全量微调", "LoRA", "参数高效"]}
+{"question": "Transformer 的核心机制是什么？", "expected_sources": ["01-大模型基础.md"], "keywords": ["自注意力", "Transformer", "长距离依赖"]}
