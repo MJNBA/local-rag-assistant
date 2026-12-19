@@ -60,7 +60,12 @@ def retrieve(
         raise FileNotFoundError(
             "本地索引不存在，请先运行 scripts/build_index.py 建库"
         )
-    return store.search(question, k or config.TOP_K)
+    hits = store.search(question, k or config.TOP_K)
+    if config.RELEVANCE_THRESHOLD > 0 and hits:
+        best_dense = max(h["dense"] for h in hits)
+        if best_dense < config.RELEVANCE_THRESHOLD:
+            return []
+    return hits
 
 
 def query(
@@ -70,6 +75,8 @@ def query(
 ) -> tuple[str, list[dict]]:
     """对已建好的知识库执行检索问答，返回 (回答, 参考片段列表)。"""
     hits = retrieve(question, k, index_dir)
+    if not hits:
+        return "未在知识库中找到相关内容，请换个问题试试。", []
     context = "\n\n".join(
         f"[来源 {h['chunk']['source']}] {h['chunk']['text']}" for h in hits
     )

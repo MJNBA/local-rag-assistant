@@ -113,6 +113,9 @@ MMR_ENABLED = os.getenv("MMR_ENABLED", "1") == "1"
 MMR_LAMBDA = float(os.getenv("MMR_LAMBDA", "0.7"))
 CANDIDATE_POOL = int(os.getenv("CANDIDATE_POOL", "20"))
 
+# 无相关内容判定：返回结果中最大稠密余弦低于该阈值时判定为未命中，走拒答
+RELEVANCE_THRESHOLD = float(os.getenv("RELEVANCE_THRESHOLD", "0.30"))
+
 # 确保目录存在，避免首次运行报“目录不存在”
 for _d in (DATA_DIR, DOCS_DIR, UPLOAD_DIR, INDEX_DIR):
     _d.mkdir(parents=True, exist_ok=True)

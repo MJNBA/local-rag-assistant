@@ -32,3 +32,20 @@ def keyword_coverage(answer: str, keywords: list[str]) -> float:
         return 0.0
     lowered = answer.lower()
     return sum(1 for kw in keywords if kw.lower() in lowered) / len(keywords)
+
+
+_REFUSAL_MARKERS = (
+    "未找到",
+    "未在知识库",
+    "无法回答",
+    "没有相关内容",
+    "资料中没有",
+    "未检索到",
+    "没有找到",
+)
+
+
+def refusal_detected(answer: str) -> bool:
+    """判断回答是否以“拒答/无相关内容”话术开头（用于知识库外题的拒答检测）。"""
+    head = answer.strip()[:50]
+    return any(marker in head for marker in _REFUSAL_MARKERS)
