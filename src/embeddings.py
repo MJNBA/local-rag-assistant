@@ -1,13 +1,11 @@
 # -*- coding: utf-8 -*-
 """向量化模块：把文本变成可用于检索的数值向量。
 
-提供两种实现：
-1. OpenAICompatEmbedder：调用百炼 text-embedding-v3（OpenAI 兼容接口）。
-   DeepSeek 目前不提供 embedding 接口，因此向量化固定使用百炼。
-2. HashEmbedder：离线“特征哈希”向量，无需 API Key、无需下载模型，
-   仅用于演示完整 RAG 流程，检索质量弱于真实语义向量。
-
-两者接口一致，因此上层代码无需感知用的是哪种向量化方案。
+提供三种实现（接口一致，上层无需感知）：
+1. LocalBGEEmbedder：本地开源 BGE 中文向量模型（fastembed + ONNX Runtime），
+   首次联网下载模型后完全离线运行，是默认方案。
+2. OpenAICompatEmbedder：调用百炼 text-embedding-v3（OpenAI 兼容接口）。
+3. HashEmbedder：离线“特征哈希”向量，仅用于无任何依赖时的演示兜底。
 """
 from __future__ import annotations
 
@@ -59,6 +57,25 @@ class OpenAICompatEmbedder:
         return self.embed([text])[0]
 
 
+class LocalBGEEmbedder:
+    """本地开源 BGE 中文向量模型（fastembed + ONNX Runtime）。
+
+    首次使用会自动下载模型到本地缓存（~/.cache/huggingface），之后完全离线。
+    """
+
+    def __init__(self, model_name: str, dim: int) -> None:
+        from fastembed import TextEmbedding
+        self.model = TextEmbedding(model_name=model_name)
+        self.dim = dim
+
+    def embed(self, texts: list[str]) -> np.ndarray:
+        vectors = list(self.model.embed(list(texts)))
+        return np.array(vectors, dtype=np.float32)
+
+    def embed_query(self, text: str) -> np.ndarray:
+        return self.embed([text])[0]
+
+
 class HashEmbedder:
     """离线特征哈希向量（char n-gram hashing trick）。
 
@@ -96,8 +113,25 @@ class HashEmbedder:
         return self._vectorize(text).astype(np.float32)
 
 
+_EMBEDDER = None
+
+
 def get_embedder():
-    """按是否配置百炼 Key 返回对应的向量化器。"""
-    if config.EMBEDDING_ENABLED:
+    """按配置返回向量化器（本地 BGE / 百炼 / 离线哈希），并缓存避免重复加载模型。"""
+    global _EMBEDDER
+    if _EMBEDDER is None:
+        _EMBEDDER = _create_embedder()
+    return _EMBEDDER
+
+
+def _create_embedder():
+    kind = config.EMBEDDING_KIND
+    if kind == "dashscope":
         return OpenAICompatEmbedder()
+    if kind == "local":
+        try:
+            return LocalBGEEmbedder(config.EMBEDDING_LOCAL_MODEL, config.EMBEDDING_DIM)
+        except Exception as exc:  # noqa: BLE001
+            print(f"[warn] 本地 BGE 模型不可用，回退离线哈希向量：{exc}")
+            return HashEmbedder()
     return HashEmbedder()

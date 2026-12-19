@@ -2,12 +2,12 @@
 """本地知识库 RAG 助手 —— 全局配置。
 
 支持三种运行模式（MODE）：
-- deepseek  : 用 DeepSeek 对话模型（默认）；向量化用百炼 text-embedding-v3
+- deepseek  : 用 DeepSeek 对话模型（默认）
 - dashscope : 对话与向量化都用阿里云百炼
 - offline   : 完全离线演示，无需任何 API Key
 
-说明：DeepSeek 目前不提供文本向量化（embedding）接口，因此即使 MODE=deepseek，
-向量化仍优先使用百炼；没有百炼 Key 时自动回退为“离线哈希向量”。
+向量化（EMBEDDING_PROVIDER）默认使用本地开源 BGE 中文向量模型（离线可用），
+也可切换为百炼 text-embedding-v3 或离线哈希。DeepSeek 目前不提供 embedding 接口。
 """
 import os
 from pathlib import Path
@@ -62,12 +62,43 @@ else:  # offline
 
 LLM_ENABLED = bool(LLM_API_KEY)
 
-# ===== 向量化模型（DeepSeek 无 embedding 接口，固定走百炼）=====
+# ===== 向量化方案 =====
+# local（默认）：本地开源 BGE 中文向量模型（fastembed + ONNX，首次联网下载后离线可用）
+# dashscope   ：阿里云百炼 text-embedding-v3（需 DASHSCOPE_API_KEY）
+# hash        ：离线特征哈希（无任何外部依赖，仅用于演示）
+EMBEDDING_PROVIDER = os.getenv("EMBEDDING_PROVIDER", "local").strip().lower()
+EMBEDDING_LOCAL_MODEL = os.getenv("EMBEDDING_LOCAL_MODEL", "BAAI/bge-small-zh-v1.5")
+
+# dashscope 方案使用的百炼向量模型（OpenAI 兼容接口）
 EMBEDDING_BASE_URL = DASHSCOPE_BASE_URL
 EMBEDDING_API_KEY = DASHSCOPE_API_KEY
-EMBEDDING_ENABLED = bool(DASHSCOPE_API_KEY)
 EMBEDDING_MODEL = os.getenv("EMBEDDING_MODEL", "text-embedding-v3")
-EMBEDDING_DIM = int(os.getenv("EMBEDDING_DIM", "1024"))
+
+# 本地 BGE 模型输出维度
+_LOCAL_EMBEDDING_DIMS = {
+    "BAAI/bge-small-zh-v1.5": 512,
+    "BAAI/bge-base-zh-v1.5": 768,
+}
+
+
+def _resolve_embedding():
+    """解析最终使用的向量化方案，返回 (kind, desc, dim)。"""
+    provider = EMBEDDING_PROVIDER
+    if provider == "dashscope":
+        if DASHSCOPE_API_KEY:
+            return "dashscope", EMBEDDING_MODEL, int(os.getenv("EMBEDDING_DIM", "1024"))
+        provider = "local"  # 没有百炼 Key 时回退本地模型
+    if provider == "local":
+        return (
+            "local",
+            EMBEDDING_LOCAL_MODEL,
+            _LOCAL_EMBEDDING_DIMS.get(EMBEDDING_LOCAL_MODEL, 512),
+        )
+    return "hash", "离线哈希向量", 512
+
+
+EMBEDDING_KIND, EMBEDDING_DESC, EMBEDDING_DIM = _resolve_embedding()
+EMBEDDING_ENABLED = EMBEDDING_KIND != "hash"
 
 # ===== 检索与分块参数 =====
 TOP_K = int(os.getenv("TOP_K", "4"))

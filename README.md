@@ -35,12 +35,13 @@ RAG 的核心理念：**在大模型回答之前，先从你自己的知识库�
 
 | 模式 | 对话（LLM） | 向量化（Embedding） | 是否需要 Key |
 |---|---|---|---|
-| `deepseek`（默认） | DeepSeek `deepseek-flash` | 百炼 `text-embedding-v3` | DeepSeek Key；百炼 Key 可选 |
+| `deepseek`（默认） | DeepSeek `deepseek-flash` | 本地 BGE 模型（默认） | DeepSeek Key（向量无需 Key） |
 | `dashscope` | 百炼 `qwen-plus` | 百炼 `text-embedding-v3` | 百炼 Key |
 | `offline` | 回显检索原文 | 本地特征哈希向量 | 无需 Key |
 
-> 说明：DeepSeek 目前**不提供文本向量化（embedding）接口**，因此 `deepseek` 模式的向量化仍走百炼；
-> 没有百炼 Key 时自动回退为“离线哈希向量”，整条 RAG 流程依然可以跑通。
+> 说明：向量化默认使用**本地开源 BGE 中文模型**（首次联网下载，之后离线运行，无需 API Key）；
+> 也可通过 `EMBEDDING_PROVIDER` 切换为百炼 `text-embedding-v3` 或离线哈希。DeepSeek 不提供 embedding 接口，
+> 因此对话走 DeepSeek、向量化独立选型。
 
 ---
 
@@ -58,7 +59,7 @@ RAG_system/
 │   ├── config.py              # 全局配置与运行模式判断
 │   ├── loader.py              # 文档加载（txt/md/pdf）
 │   ├── splitter.py            # 文本分块（LangChain 递归分块器）
-│   ├── embeddings.py          # 向量化（百炼 / 离线哈希）
+│   ├── embeddings.py          # 向量化（本地 BGE / 百炼 / 离线哈希）
 │   ├── vectorstore.py         # 本地向量库（NumPy 实现）
 │   ├── llm.py                 # 大模型生成（DeepSeek / 百炼 / 离线回显）
 │   └── rag.py                 # 主流程编排
@@ -109,8 +110,11 @@ DEEPSEEK_API_KEY=sk-你的DeepSeek密钥
 ```
 
 - DeepSeek Key 申请：https://platform.deepseek.com/api_keys
-- 想要更好的检索效果，再补一个百炼 Key（用于向量化）：`DASHSCOPE_API_KEY=sk-你的百炼密钥`
-- 两个 Key 都不填时，自动进入**离线演示模式**，也能跑通全流程
+- 向量化默认用**本地 BGE 模型**，无需任何 Key；想改用百炼再设 `EMBEDDING_PROVIDER=dashscope` 并填 `DASHSCOPE_API_KEY`
+- 不填 DeepSeek Key 时，对话自动回退为离线回显，整条流程也能跑通
+
+> 首次运行会自动下载 BGE 向量模型到本地缓存（约 100MB）；国内网络可先执行
+> `$env:HF_ENDPOINT='https://hf-mirror.com'` 再跑，下载成功后即为离线可用。
 
 ### 3. 建库
 
@@ -149,8 +153,8 @@ streamlit run app.py
 两点说明：
 
 1. 原项目通过 `dashscope` SDK 与 LangChain 封装调用百炼；本项目为降低依赖安装风险，
-   **直接调用 OpenAI 兼容接口**：对话默认走 DeepSeek（`https://api.deepseek.com`），
-   向量化走百炼（`https://dashscope.aliyuncs.com/compatible-mode/v1`）。
+   **对话直接调用 DeepSeek OpenAI 兼容接口**（`https://api.deepseek.com`），
+   **向量化默认用本地 BGE 模型**（fastembed + ONNX Runtime，离线可用），可选百炼。
 2. 原项目使用专业向量库；本项目为便于理解与跑通，**用 NumPy 矩阵内积实现向量检索**，
    公式直观。数据量大后，可平滑替换为 FAISS / Milvus。
 
@@ -161,8 +165,8 @@ streamlit run app.py
 **Q1：没有 API Key 能跑吗？**
 能。把 `MODE` 设为 `offline`，或直接不填任何 Key，整条「加载 → 分块 → 向量化 → 检索 → 回答」流程都能跑通。
 
-**Q2：默认 DeepSeek 模式，向量化为什么还用百炼？**
-因为 DeepSeek 目前没有 embedding 接口；本项目向量化固定用百炼 `text-embedding-v3`，没百炼 Key 则回退离线哈希向量。
+**Q2：向量化默认用什么？**
+默认用本地开源 BGE 中文模型（`bge-small-zh-v1.5`），首次联网下载后离线运行；DeepSeek 没有 embedding 接口，所以对话与向量化分开选型。
 
 **Q3：如何切换模式？**
 修改 `.env` 里的 `MODE`（`deepseek` / `dashscope` / `offline`）。切换模式后建议重新运行一次建库脚本。
@@ -173,8 +177,8 @@ streamlit run app.py
 **Q5：想让回答更聚焦？**
 可调整 `.env` 中的 `TOP_K`（召回数量）、`CHUNK_SIZE`（块大小）、`CHUNK_OVERLAP`（重叠长度）。
 
-**Q6：能换其他 OpenAI 兼容服务吗？**
-可以。对话改 `DEEPSEEK_BASE_URL` + `LLM_MODEL`；向量化改 `DASHSCOPE_BASE_URL` + `EMBEDDING_MODEL`。
+**Q6：怎么切换向量化方案？**
+在 `.env` 里改 `EMBEDDING_PROVIDER`：`local`（本地 BGE，默认）/ `dashscope`（百炼）/ `hash`（离线哈希）。切换后重新建库。
 
 ---
 
@@ -182,7 +186,9 @@ streamlit run app.py
 
 - [datawhalechina/llm-universe](https://github.com/datawhalechina/llm-universe)：本项目学习并参考其 RAG 实现思路。
 - [DeepSeek API Docs](https://api-docs.deepseek.com/zh-cn/)：对话模型接口。
+- [BAAI/bge-small-zh-v1.5](https://huggingface.co/BAAI/bge-small-zh-v1.5)：本地中文向量模型（默认）。
+- [fastembed](https://github.com/qdrant/fastembed)：本地向量模型推理运行时（ONNX）。
 - [LangChain Text Splitters](https://python.langchain.com/docs/concepts/text_splitters/)：文本分块。
-- [阿里云百炼 OpenAI 兼容接口](https://help.aliyun.com/zh/model-studio/)：向量化服务。
+- [阿里云百炼 OpenAI 兼容接口](https://help.aliyun.com/zh/model-studio/)：可选云端向量化服务。
 
 > 本项目为学习笔记，仅供学习交流使用。

@@ -69,5 +69,8 @@ def query(
 def describe_mode() -> str:
     """返回当前运行模式的说明，便于日志与界面展示。"""
     llm_part = f"{config.MODE}（{config.LLM_MODEL}）" if config.LLM_ENABLED else "离线回显"
-    emb_part = config.EMBEDDING_MODEL if config.EMBEDDING_ENABLED else "离线哈希向量"
+    if config.EMBEDDING_KIND == "local":
+        emb_part = f"本地BGE({config.EMBEDDING_LOCAL_MODEL.split('/')[-1]})"
+    else:
+        emb_part = config.EMBEDDING_DESC
     return f"LLM={llm_part} | 向量={emb_part}"
