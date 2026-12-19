@@ -10,6 +10,7 @@ from __future__ import annotations
 from pathlib import Path
 
 from . import config
+from .cleaner import clean_documents, deduplicate_chunks
 from .llm import get_llm
 from .loader import load_documents
 from .splitter import split_documents
@@ -35,7 +36,9 @@ def build_index(
             f"未找到任何 txt/md/pdf 文档，请先放入 {docs_dir} 或 {upload_dir}"
         )
 
+    documents = clean_documents(documents)
     chunks = split_documents(documents)
+    chunks = deduplicate_chunks(chunks)
     if not chunks:
         raise ValueError("文档分块后为空，请检查文档内容")
 
@@ -44,12 +47,12 @@ def build_index(
     return len(chunks)
 
 
-def query(
+def retrieve(
     question: str,
     k: int | None = None,
     index_dir: Path | str | None = None,
-) -> tuple[str, list[dict]]:
-    """对已建好的知识库执行检索问答，返回 (回答, 参考片段列表)。"""
+) -> list[dict]:
+    """仅检索：返回与问题最相关的文本块列表（供 RAG 与 Agent 工具复用）。"""
     index_dir = Path(index_dir) if index_dir else config.INDEX_DIR
 
     store = VectorStore(index_dir / "vectors.npy", index_dir / "chunks.json")
@@ -57,8 +60,16 @@ def query(
         raise FileNotFoundError(
             "本地索引不存在，请先运行 scripts/build_index.py 建库"
         )
+    return store.search(question, k or config.TOP_K)
 
-    hits = store.search(question, k or config.TOP_K)
+
+def query(
+    question: str,
+    k: int | None = None,
+    index_dir: Path | str | None = None,
+) -> tuple[str, list[dict]]:
+    """对已建好的知识库执行检索问答，返回 (回答, 参考片段列表)。"""
+    hits = retrieve(question, k, index_dir)
     context = "\n\n".join(
         f"[来源 {h['chunk']['source']}] {h['chunk']['text']}" for h in hits
     )

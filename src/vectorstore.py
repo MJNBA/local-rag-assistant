@@ -1,14 +1,14 @@
 # -*- coding: utf-8 -*-
-"""本地向量库模块：用 NumPy 实现极简向量检索，文本元数据用 JSON 持久化。
+"""本地向量库模块：用 NumPy 实现向量检索，文本元数据用 JSON 持久化。
 
 持久化文件：
 - data/index/vectors.npy   文本块向量矩阵（已做 L2 归一化）
 - data/index/chunks.json   文本块元数据
 
-为什么用 NumPy 而不是 FAISS：
-  本项目作为学习笔记，向量检索用 NumPy 矩阵内积直接实现，
-  公式直观（余弦相似度），无额外二进制依赖，任何机器都能跑通。
-  数据量变大后可平滑替换为 FAISS / Milvus 等专业向量库。
+检索策略支持：
+- 纯稠密向量（余弦相似度）
+- 稠密 + BM25 词法混合（RRF 融合）
+- 相似度阈值过滤 + MMR 去重
 """
 from __future__ import annotations
 
@@ -19,6 +19,7 @@ import numpy as np
 
 from . import config
 from .embeddings import get_embedder
+from .retrieval import BM25, mmr_select, rrf_fuse, threshold_filter
 from .splitter import Chunk
 
 
@@ -37,6 +38,10 @@ class VectorStore:
         self.meta_path = Path(meta_path)
         self.vectors: np.ndarray | None = None
         self.chunks: list[dict] = []
+        self.bm25: BM25 | None = None
+
+    def _build_bm25(self) -> None:
+        self.bm25 = BM25([c["text"] for c in self.chunks]) if self.chunks else None
 
     def build(self, chunks: list[Chunk]) -> None:
         """对文本块向量化并写入本地。"""
@@ -57,6 +62,7 @@ class VectorStore:
             }
             for i, c in enumerate(chunks)
         ]
+        self._build_bm25()
         self._save()
 
     def _save(self) -> None:
@@ -72,6 +78,7 @@ class VectorStore:
             return False
         self.vectors = np.load(str(self.vectors_path))
         self.chunks = json.loads(self.meta_path.read_text(encoding="utf-8"))
+        self._build_bm25()
         return True
 
     @property
@@ -79,7 +86,7 @@ class VectorStore:
         return self.vectors is not None
 
     def search(self, query: str, k: int | None = None) -> list[dict]:
-        """检索与 query 最相似的 k 个文本块（余弦相似度）。"""
+        """检索与 query 最相关的 k 个文本块（支持混合检索 + 阈值 + MMR）。"""
         if not self.is_loaded:
             raise RuntimeError("向量库尚未加载")
         k = k or config.TOP_K
@@ -92,12 +99,30 @@ class VectorStore:
             )
         query_vector = query_vector / (np.linalg.norm(query_vector) or 1.0)
 
-        # 矩阵与已归一化向量做内积，即得到余弦相似度
-        scores = self.vectors @ query_vector
-        top_indices = np.argsort(-scores)[:k]
+        # 稠密相似度（已归一化向量做内积 = 余弦相似度）
+        dense = self.vectors @ query_vector
 
-        results: list[dict] = []
-        for idx in top_indices:
-            idx = int(idx)
-            results.append({"score": float(scores[idx]), "chunk": self.chunks[idx]})
-        return results
+        if config.RETRIEVAL_STRATEGY == "hybrid" and self.bm25 is not None:
+            scores = rrf_fuse(dense, self.bm25.scores(query))
+        else:
+            scores = dense
+
+        candidates = threshold_filter(scores, config.SIM_THRESHOLD)
+        if not candidates:
+            candidates = [int(i) for i in np.argsort(-scores)[: config.CANDIDATE_POOL]]
+
+        if config.MMR_ENABLED and len(candidates) > k:
+            selected = mmr_select(
+                candidates[: config.CANDIDATE_POOL],
+                self.vectors,
+                scores,
+                lambda_=config.MMR_LAMBDA,
+                top_k=k,
+            )
+        else:
+            selected = candidates[:k]
+
+        return [
+            {"score": float(scores[idx]), "chunk": self.chunks[idx]}
+            for idx in selected
+        ]

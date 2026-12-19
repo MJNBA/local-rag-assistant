@@ -105,6 +105,14 @@ TOP_K = int(os.getenv("TOP_K", "4"))
 CHUNK_SIZE = int(os.getenv("CHUNK_SIZE", "500"))
 CHUNK_OVERLAP = int(os.getenv("CHUNK_OVERLAP", "80"))
 
+# ===== 检索优化策略 =====
+# RETRIEVAL_STRATEGY: dense（纯稠密向量）| hybrid（稠密 + BM25 词法，RRF 融合）
+RETRIEVAL_STRATEGY = os.getenv("RETRIEVAL_STRATEGY", "hybrid").strip().lower()
+SIM_THRESHOLD = float(os.getenv("SIM_THRESHOLD", "0.0"))
+MMR_ENABLED = os.getenv("MMR_ENABLED", "1") == "1"
+MMR_LAMBDA = float(os.getenv("MMR_LAMBDA", "0.7"))
+CANDIDATE_POOL = int(os.getenv("CANDIDATE_POOL", "20"))
+
 # 确保目录存在，避免首次运行报“目录不存在”
 for _d in (DATA_DIR, DOCS_DIR, UPLOAD_DIR, INDEX_DIR):
     _d.mkdir(parents=True, exist_ok=True)
