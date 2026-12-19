@@ -34,14 +34,12 @@ class OpenAICompatLLM:
         self.api_key = api_key
         self.model = model
 
-    def generate(self, context: str, question: str) -> str:
+    def chat(self, messages: list[dict], temperature: float = 0.2) -> str:
+        """通用对话接口：传入完整 messages，返回助手回复文本。"""
         response = requests.post(
             f"{self.base_url}/chat/completions",
             headers={"Authorization": f"Bearer {self.api_key}"},
-            json={
-                "model": self.model,
-                "messages": _build_messages(context, question),
-            },
+            json={"model": self.model, "messages": messages, "temperature": temperature},
             timeout=60,
         )
         if response.status_code != 200:
@@ -49,6 +47,9 @@ class OpenAICompatLLM:
                 f"大模型生成失败：HTTP {response.status_code} {response.text[:300]}"
             )
         return response.json()["choices"][0]["message"]["content"].strip()
+
+    def generate(self, context: str, question: str) -> str:
+        return self.chat(_build_messages(context, question))
 
 
 class OfflineLLM:
