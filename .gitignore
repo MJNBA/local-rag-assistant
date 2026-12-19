@@ -19,6 +19,14 @@ data/index/*
 data/uploads/*
 !data/uploads/.gitkeep
 
+# 本地评测运行产物（保留 README 与 baseline.json 作为基线）
+experiments/*
+!experiments/README.md
+!experiments/baseline.json
+
+# 临时诊断脚本
+_diag.py
+
 # 安装日志
 pip_install.log
 pip_streamlit.log
