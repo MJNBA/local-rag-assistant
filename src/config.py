@@ -40,14 +40,16 @@ DASHSCOPE_BASE_URL = os.getenv(
 )
 
 # ===== 对话模型（按 MODE 自动选择默认值，可用 LLM_MODEL 覆盖）=====
+# 实测 2026-12-24：deepseek-flash 默认开启推理（reasoning_tokens 占满 max_tokens 导致输出为空或延迟 6~10s）；
+# deepseek-chat 为非推理通用对话模型（reasoning_tokens=0，单次响应约 0.5s），更适合 RAG 生成与结构化评测。
 _DEFAULT_LLM_MODELS = {
-    "deepseek": "deepseek-flash",
+    "deepseek": "deepseek-chat",
     "dashscope": "qwen-plus",
     "offline": "offline",
 }
 LLM_MODEL = (
     os.getenv("LLM_MODEL", "").strip()
-    or _DEFAULT_LLM_MODELS.get(MODE, "deepseek-flash")
+    or _DEFAULT_LLM_MODELS.get(MODE, "deepseek-chat")
 )
 
 if MODE == "deepseek":
@@ -68,6 +70,9 @@ LLM_ENABLED = bool(LLM_API_KEY)
 # hash        ：离线特征哈希（无任何外部依赖，仅用于演示）
 EMBEDDING_PROVIDER = os.getenv("EMBEDDING_PROVIDER", "local").strip().lower()
 EMBEDDING_LOCAL_MODEL = os.getenv("EMBEDDING_LOCAL_MODEL", "BAAI/bge-small-zh-v1.5")
+# 本地 ONNX 嵌入批大小：实测英文长块在 CPU 上 batch=64/256 会把峰值内存推到 2.1GB/4.6GB，
+# batch=16 峰值约 0.66GB 且吞吐更高，故默认 16（可通过环境变量调整）
+EMBEDDING_BATCH_SIZE = int(os.getenv("EMBEDDING_BATCH_SIZE", "16"))
 
 # dashscope 方案使用的百炼向量模型（OpenAI 兼容接口）
 EMBEDDING_BASE_URL = DASHSCOPE_BASE_URL

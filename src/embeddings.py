@@ -63,13 +63,14 @@ class LocalBGEEmbedder:
     首次使用会自动下载模型到本地缓存（~/.cache/huggingface），之后完全离线。
     """
 
-    def __init__(self, model_name: str, dim: int) -> None:
+    def __init__(self, model_name: str, dim: int, batch_size: int | None = None) -> None:
         from fastembed import TextEmbedding
         self.model = TextEmbedding(model_name=model_name)
         self.dim = dim
+        self.batch_size = batch_size or getattr(config, "EMBEDDING_BATCH_SIZE", 16)
 
     def embed(self, texts: list[str]) -> np.ndarray:
-        vectors = list(self.model.embed(list(texts)))
+        vectors = list(self.model.embed(list(texts), batch_size=self.batch_size))
         return np.array(vectors, dtype=np.float32)
 
     def embed_query(self, text: str) -> np.ndarray:
