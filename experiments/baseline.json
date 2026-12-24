@@ -1,4 +1,5 @@
 {
+  "status": "legacy_19docs_46chunks",
   "eval_set": "data/eval/questions.jsonl（46 题：40 道知识库内 + 6 道知识库外拒答，覆盖 19 篇示例文档）",
   "retrieval_metrics": "Top-4 检索：Hit@4 / Recall@4 / MRR / 延迟 P50-P95（仅统计知识库内题，n=40）",
   "retrieval": {

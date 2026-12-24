@@ -1,0 +1,294 @@
+{
+  "milestone": "P1-1",
+  "status": "frozen_baseline",
+  "created_at_local": "2026-12-24T18:54:46",
+  "pre_registration": "docs/plans/p1.md（§1，含 2026-12-24 用户指令语料来源变更记录）",
+  "scope_note": "扩规模与评测基线冻结；未引入 Reranker（P1-2）、增量索引与阈值重标定（P1-3）或 ANN 索引（P1-4）。",
+  "corpus": {
+    "n_documents_loaded": 59,
+    "n_original_zh_tutorial_md": 19,
+    "n_external_zotero_papers_txt": 40,
+    "external_txt_total_chars": 2645486,
+    "chunks_before_dedup": 6396,
+    "chunks_after_dedup": 6330,
+    "chunks_removed_by_dedup": 66,
+    "vector_shape": [
+      6330,
+      512
+    ],
+    "vectors_npy_bytes": 12963968,
+    "chunks_json_bytes": 4047776,
+    "sources_manifest_sha256": "361e488dd1b639caab87a72bc2286ef616f37a58bc715c2d4889a10aa08ecea0",
+    "zotero_corpus_provenance": "本地 Zotero 文献库只读提取原版 PDF 正文（剔除机翻衍生文件；保留 [Page N] 页码标记；独立 References 标题后截断；pypdf 提取），不提交原始 PDF，仅提交 UTF-8 LF 文本与 SOURCES.json（含 pdf_sha256/txt_sha256/元数据与版权归属）。"
+  },
+  "index_build_and_runtime_cost": {
+    "build_wall_time_s": 470.79,
+    "store_load_time_s": 1.74,
+    "embedding_batch_size": 16,
+    "batch_size_ab_measurement_cpu": {
+      "fastembed_default_256": "后台 RSS 峰值达 4.6 GB，超过 15 分钟未完成建库被终止（英文论文 LaTeX 在中文字 BPE 下子词碎片化，ONNX 中间激活内存膨胀）",
+      "batch_16": {
+        "peak_rss_mb": 664,
+        "throughput_chunks_per_s": 13.7
+      },
+      "batch_32": {
+        "peak_rss_mb": 1175,
+        "throughput_chunks_per_s": 11.6
+      },
+      "batch_64": {
+        "peak_rss_mb": 2126,
+        "throughput_chunks_per_s": 10.5
+      }
+    },
+    "vectorized_bm25_note": {
+      "bm25_scores_py_loop_p50_ms": 28.11,
+      "bm25_vectorized_formula_unchanged": true,
+      "hybrid_dev_p95_ms_before_vectorization": 125.91,
+      "hybrid_test_p95_ms_before_vectorization": 155.22,
+      "note": "优化前 hybrid dev/test 检索逐题指标完全相同（Hit@4 0.8852/0.7949，MRR 0.7855/0.7137），向量化倒排打分仅消除 Python 标量循环瓶颈，将尾部延迟 P95 从 ~126/155ms 降到 ~30/32ms。"
+    }
+  },
+  "config_snapshot": {
+    "retrieval_strategy": "hybrid",
+    "top_k": 4,
+    "candidate_pool": 20,
+    "mmr_enabled": true,
+    "mmr_lambda": 0.7,
+    "sim_threshold": 0.0,
+    "relevance_threshold": 0.3,
+    "chunk_size": 500,
+    "chunk_overlap": 80,
+    "embedding_model": "BAAI/bge-small-zh-v1.5",
+    "embedding_batch_size": 16,
+    "llm_model": "deepseek-chat"
+  },
+  "dataset_and_split": {
+    "total_questions": 120,
+    "in_domain": 100,
+    "out_of_domain": 20,
+    "counts": {
+      "dev": {
+        "total": 71,
+        "in_domain": 61,
+        "out_of_domain": 10
+      },
+      "test": {
+        "total": 49,
+        "in_domain": 39,
+        "out_of_domain": 10
+      }
+    },
+    "seed": 20261224,
+    "tuning_allowed_split": "dev",
+    "questions_file_sha256": "40069be377e58da8b042ed4a975d834077227854330155f9dc0928bac62094c8",
+    "original_46_canonical_sha256": "f56e4bd679465cde2a8df1f86587fb42a8f469013f50a0c6800732169e458511",
+    "provenance": {
+      "in_domain_source": "DeepSeek deepseek-chat（非推理模式，reasoning_tokens=0）按论文提取段落生成候选 + 程序硬校验：忽略空白逐字包含于目标文档、跨全部 59 篇文档唯一、2-3 个关键词逐字出现在证据片段、与已收题目字符 bigram Jaccard < 0.75、按文档题型配额收满即止",
+      "generator_model": "deepseek-chat",
+      "ood_source": "人工编写 14 个与语料无关领域问题，固定种子分配至 dev/test",
+      "evidence_sidecar": "data/eval/question_evidence.jsonl（仅审计溯源，评测脚本不读取）",
+      "max_pairwise_question_jaccard": 0.4795,
+      "reject_reasons_summary": {
+        "kw_not_in_quote": 3,
+        "quote_not_in_doc": 2,
+        "type_not_needed_yet": 9
+      }
+    },
+    "ood_provenance": "14 道新增 OOD 由维护者人工编写（烹饪/茶饮/体育/天文/动植物/音乐/材料/户外等非语料主题）；20 道 OOD = 原 6 + 新 14。",
+    "isolation_note": "新增 40 篇外部文档按 seed 随机 20/20 分给 dev/test（文档级零交叉）；60 道新库内题严格随文档归属 dev/test；原 46 题保持原 split（dev 30 内/0 外，test 10 内/6 外），因此 dev 中原 30 道库内题对应的 19 篇教程文档同时出现在 dev/test 原题中（历史原题未改 split），所有新外部论文来源则严格不跨集。"
+  },
+  "retrieval_baseline_6330_chunks": {
+    "dense_dev": {
+      "k": 4,
+      "split": "dev",
+      "strategy": "dense",
+      "n_questions": 71,
+      "n_in_domain": 61,
+      "n_ood": 10,
+      "hit@4": 0.7049,
+      "recall@4": 0.7049,
+      "mrr": 0.5915,
+      "latency_p50_ms": 18.19,
+      "latency_p95_ms": 56.44
+    },
+    "dense_test": {
+      "k": 4,
+      "split": "test",
+      "strategy": "dense",
+      "n_questions": 49,
+      "n_in_domain": 39,
+      "n_ood": 10,
+      "hit@4": 0.6667,
+      "recall@4": 0.6538,
+      "mrr": 0.5534,
+      "latency_p50_ms": 20.91,
+      "latency_p95_ms": 35.24
+    },
+    "hybrid_dev": {
+      "k": 4,
+      "split": "dev",
+      "strategy": "hybrid",
+      "n_questions": 71,
+      "n_in_domain": 61,
+      "n_ood": 10,
+      "hit@4": 0.8852,
+      "recall@4": 0.8852,
+      "mrr": 0.7855,
+      "latency_p50_ms": 20.79,
+      "latency_p95_ms": 30.34
+    },
+    "hybrid_test": {
+      "k": 4,
+      "split": "test",
+      "strategy": "hybrid",
+      "n_questions": 49,
+      "n_in_domain": 39,
+      "n_ood": 10,
+      "hit@4": 0.7949,
+      "recall@4": 0.7821,
+      "mrr": 0.7137,
+      "latency_p50_ms": 21.29,
+      "latency_p95_ms": 32.26
+    },
+    "hybrid_vs_dense_hit4_gain": {
+      "dev_pp": 18.03,
+      "test_pp": 12.82
+    }
+  },
+  "scale_shift_legacy46_diagnostic": {
+    "legacy_46chunks_baseline_from_baseline_json": {
+      "status": "legacy_19docs_46chunks",
+      "eval_set": "data/eval/questions.jsonl（46 题：40 道知识库内 + 6 道知识库外拒答，覆盖 19 篇示例文档）",
+      "retrieval_metrics": "Top-4 检索：Hit@4 / Recall@4 / MRR / 延迟 P50-P95（仅统计知识库内题，n=40）",
+      "retrieval": {
+        "dense": {
+          "hit@4": 0.775,
+          "recall@4": 0.762,
+          "mrr": 0.652,
+          "latency_p50_ms": 4.6,
+          "latency_p95_ms": 6.7
+        },
+        "hybrid": {
+          "hit@4": 0.925,
+          "recall@4": 0.912,
+          "mrr": 0.767,
+          "latency_p50_ms": 14.8,
+          "latency_p95_ms": 21.8
+        }
+      },
+      "generation": {
+        "mode": "deepseek",
+        "keyword_coverage": 0.849,
+        "refusal_rate_ood": 1.0,
+        "llm_judge_relevance": 4.9,
+        "llm_judge_faithfulness": 4.95,
+        "n_judged": 20
+      },
+      "note": "dense = 纯稠密余弦（本地 BGE）；hybrid = 稠密(BGE) + 自实现 BM25 词法，RRF 融合 + 阈值 + MMR。生成指标为单次运行结果，LLM-as-Judge 有采样波动，且 faithfulness 因检索上下文已含答案而偏高，需人工抽检。"
+    },
+    "original_46_questions_on_new_6330_chunk_index": {
+      "dense": {
+        "all": {
+          "n_in_domain": 40,
+          "hit@4": 0.725,
+          "recall@4": 0.7125,
+          "mrr": 0.625,
+          "latency_p50_ms": 29.29,
+          "latency_p95_ms": 43.6
+        },
+        "test": {
+          "n_in_domain": 10,
+          "hit@4": 0.7,
+          "recall@4": 0.65,
+          "mrr": 0.65,
+          "latency_p50_ms": 24.58,
+          "latency_p95_ms": 35.81
+        }
+      },
+      "hybrid": {
+        "all": {
+          "n_in_domain": 40,
+          "hit@4": 0.85,
+          "recall@4": 0.8375,
+          "mrr": 0.7229,
+          "latency_p50_ms": 19.07,
+          "latency_p95_ms": 31.45
+        },
+        "test": {
+          "n_in_domain": 10,
+          "hit@4": 0.7,
+          "recall@4": 0.65,
+          "mrr": 0.65,
+          "latency_p50_ms": 35.91,
+          "latency_p95_ms": 69.93
+        }
+      }
+    },
+    "finding": "同一组老 46 题不变，知识库从 19 篇/46 chunks 扩到 59 篇/6330 chunks（约 137 倍块数）后：全量 40 库内题 hybrid Hit@4 从 0.925 降至 0.85、MRR 从 0.767 降至 0.723，dense Hit@4 从 0.775 降至 0.725——证明小规模教学集基线不可外推到大库。"
+  },
+  "generation_baseline_test_prefix_judge": {
+    "mode": "deepseek",
+    "llm_enabled": true,
+    "llm_model": "deepseek-chat",
+    "embedding_model": "BAAI/bge-small-zh-v1.5",
+    "retrieval_strategy": "hybrid",
+    "relevance_threshold": 0.3,
+    "judge_leakage_status": "pre_fix_with_context_leakage（旧口径把问题+参考资料+回答一起交给 judge，faithfulness 偏乐观，留待 P1-2 修复）",
+    "split": "test",
+    "n_questions": 49,
+    "n_in_domain": 39,
+    "n_ood": 10,
+    "keyword_coverage": 0.29487179487179493,
+    "refusal_rate": 1.0,
+    "ood_retrieval_empty_rate": 0.0,
+    "in_domain_false_refusal_rate": 0.23076923076923078,
+    "mean_gen_latency_s": 0.983673469387755,
+    "llm_judge_relevance": 4.153846153846154,
+    "llm_judge_faithfulness": 4.589743589743589,
+    "n_judged": 39,
+    "judged_scope": "split=test（39 库内 + 10 OOD），默认 hybrid 检索，RELEVANCE_THRESHOLD=0.30，judge 模型 deepseek-chat（n_judged=39）",
+    "false_refusal_attribution": {
+      "in_domain_refused_count": 9,
+      "in_domain_false_refusal_rate": 0.2308,
+      "from_hard_threshold_retrieval_empty": 0,
+      "from_llm_soft_refusal": 9,
+      "soft_refusal_with_target_doc_not_in_top4": 4,
+      "soft_refusal_with_target_doc_in_top4": 5,
+      "ood_hard_threshold_retrieval_empty_rate": 0.0,
+      "ood_llm_soft_refusal_count": 10
+    },
+    "evidence_reachability_diagnostic_new_test_29": {
+      "doc_level_hit_at_4": 0.8276,
+      "evidence_chunk_hit_at_4": 0.4828,
+      "gap_pp": 34.48,
+      "note": "文档级命中（期望来源文件名出现在 Top-4）远高于证据块级命中（含 evidence_quote 的具体 chunk 出现在 Top-4）。即使证据块进 Top-4（如 q-0062/q-0076 排第 1），固定 500 字符切块把句子从中间切开（块首为小写残句、缺实体上下文），叠加严格拒答 Prompt 也会触发软拒答。"
+    },
+    "subset_breakdown": {
+      "original_test_in_domain_10": {
+        "n": 10,
+        "keyword_coverage": 0.75,
+        "false_refusal_rate": 0.1,
+        "llm_judge_relevance": 4.7,
+        "llm_judge_faithfulness": 5.0
+      },
+      "new_test_in_domain_29_keyword_coverage_mean": 0.1379,
+      "new_test_in_domain_29_llm_judge_relevance_mean": 3.966,
+      "new_test_in_domain_29_false_refusal_count": 8
+    }
+  },
+  "metric_limitations": [
+    "keyword_coverage 为字面 substring 匹配：llm.py Prompt 固定要求中文回答，英文论文题关键词为英文逐字短语时，语义回答正确但字面包含率为 0（新增 test 库内 29 题均值仅约 0.14，而原中文题子集为 0.750）。",
+    "PDF 双栏断行连字符污染（如 back- door、imbal- ance）被逐字保留进 evidence_quote 与 keywords，模型正常连写 backdoor 时字面匹配同样失败；冻结后不改标签。",
+    "judge 为本阶段旧口径（把问题+参考资料+回答一起交给 judge 打 1–5 分），存在答案泄漏/上下文偏乐观风险，P1-2 将改为基于 claim 支撑关系的核查并同集对照。",
+    "部分新题缺少论文名限定（如 'What is the purpose of textual backdoor attacks?' / 'all of the attacks'），单篇文档内自洽，但放入 40 篇同主题论文库后存在跨文档指代歧义。",
+    "人工质检为程序硬校验 + 维护者抽样自检（非第三方盲标），详见 experiments/p1_1_manual_audit.md。"
+  ],
+  "manual_audit": {
+    "report": "experiments/p1_1_manual_audit.md",
+    "sample_size": 15,
+    "sample_in_domain_new": 11,
+    "sample_ood": 4,
+    "sample_fraction_of_120": 0.125,
+    "audit_method": "100% 全量程序硬校验 + 维护者对 15 题逐条阅读提取文本核对（非第三方盲标）"
+  }
+}

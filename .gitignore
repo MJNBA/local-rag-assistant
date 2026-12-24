@@ -19,10 +19,12 @@ data/index/*
 data/uploads/*
 !data/uploads/.gitkeep
 
-# 本地评测运行产物（保留 README 与 baseline.json 作为基线）
+# 本地评测运行产物（保留 README 与各里程碑冻结 baseline*.json 作为基线）
 experiments/*
 !experiments/README.md
 !experiments/baseline.json
+!experiments/baseline*.json
+!experiments/p1_1_manual_audit.md
 
 # 临时诊断脚本
 _diag.py
