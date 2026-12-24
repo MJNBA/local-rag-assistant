@@ -147,6 +147,8 @@ class Agent:
 
     def __init__(self) -> None:
         self.history: list[dict] = []
+        # 每个会话（Agent 实例）复用同一个 LLM 客户端：既避免每轮重复构造客户端，也保证 self.llm.total_usage 累计本会话全部请求
+        self.llm = get_llm()
 
     def reset(self) -> None:
         self.history = []
@@ -163,7 +165,7 @@ class Agent:
             context = "\n\n".join(
                 f"[来源 {h['chunk']['source']}] {h['chunk']['text']}" for h in hits
             )
-            answer = get_llm().generate(context, question)
+            answer = self.llm.generate(context, question)
             trace = [{
                 "tool": "search_knowledge_base",
                 "args": {"query": question[:ARGS_PREVIEW_MAX_CHARS]},
@@ -174,7 +176,7 @@ class Agent:
             self._append(question, answer)
             return answer, trace
 
-        llm = get_llm()
+        llm = self.llm
         messages: list[dict] = [{"role": "system", "content": AGENT_SYSTEM_PROMPT}]
         messages.extend(self.history)
         messages.append({"role": "user", "content": question})

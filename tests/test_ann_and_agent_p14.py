@@ -411,29 +411,61 @@ def test_run_benchmark_never_passes_expected_answers_to_model(tmp_path, monkeypa
     monkeypatch.setattr(eval_agent, "prepare_deepseek_env", lambda env_file=None: {"llm_model": "fake-test-model"})
 
     class _FakeLLM:
-        total_usage = {"prompt_tokens": 0, "completion_tokens": 0, "total_tokens": 10, "requests": 0, "failed_requests": 0}
+        def __init__(self):
+            self.total_usage = {"prompt_tokens": 0, "completion_tokens": 0, "total_tokens": 0, "requests": 0, "failed_requests": 0}
 
     received_questions = []
+    created_agents = []
 
     class _FakeAgent:
         def __init__(self):
             self.history = []
+            self.llm = _FakeLLM()
+            created_agents.append(self)
 
         def run_turn(self, question, max_steps=4):
             received_questions.append(question)
             self.history.extend([{"role": "user", "content": question}, {"role": "assistant", "content": "1"}])
+            u = self.llm.total_usage
+            u["prompt_tokens"] += 80
+            u["completion_tokens"] += 20
+            u["total_tokens"] += 100
+            u["requests"] += 1
             return "答案是 1", [{"tool": "calculator", "args": {"expression": "1"}, "ok": True}]
 
     monkeypatch.setattr("src.agent.Agent", _FakeAgent)
-    monkeypatch.setattr("src.llm.get_llm", lambda: _FakeLLM())
-
     out_json = tmp_path / "summary.json"
     rev_jsonl = tmp_path / "review.jsonl"
-    summary = eval_agent.run_benchmark(tfile, out_json, rev_jsonl, sleep_between=0.0)
-    assert summary["n_tasks"] == 30
-    assert len(received_questions) == 30
+    summary = eval_agent.run_benchmark(tfile, out_json, rev_jsonl, sleep_between=0.0, run_tag="unit_fake")
+    assert summary["n_tasks"] == 30 and summary["run_tag"] == "unit_fake"
+    assert len(received_questions) == 30 and len(created_agents) == 30
     for q in received_questions:
         assert "98765" not in q and "SECRET_" not in q
     # 期望 98765 但模型答 1，应全部如实判失败，绝不伪造满分
     assert summary["metrics"]["task_success_rate"] == 0.0
+    # token 按每题 Agent 自身 llm 差值累加：30 题 * 100 = 3000
+    assert summary["metrics"]["tokens_total"]["total_tokens"] == 3000
+    assert summary["metrics"]["tokens_avg_per_task"]["total_tokens"] == 100.0
+    assert summary["metrics"]["usage_reported"] is True
     assert out_json.exists() and len(rev_jsonl.read_text(encoding="utf-8").splitlines()) == 30
+
+
+def test_agent_reuses_same_llm_instance_for_usage_accumulation(monkeypatch):
+    monkeypatch.setattr(config, "LLM_ENABLED", True)
+    created_llms = []
+
+    class _LLM:
+        def __init__(self):
+            self.total_usage = {"total_tokens": 0}
+            created_llms.append(self)
+
+        def chat_with_tools(self, messages, tools, temperature=0.2):
+            self.total_usage["total_tokens"] += 40
+            return {"role": "assistant", "content": "ok", "tool_calls": []}
+
+    monkeypatch.setattr(agent_mod, "get_llm", lambda: _LLM())
+    a = agent_mod.Agent()
+    for _ in range(3):
+        a.run_turn("测试复用")
+    assert len(created_llms) == 1  # 一个会话只创建一个客户端
+    assert a.llm.total_usage["total_tokens"] == 120

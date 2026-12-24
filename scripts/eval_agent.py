@@ -231,14 +231,12 @@ def run_benchmark(
     env_file: str | None = None,
     sleep_between: float = 0.2,
     max_steps: int = 4,
+    run_tag: str = "primary",
 ) -> dict:
     meta = prepare_deepseek_env(env_file)
 
-    from src import config
     from src.agent import Agent
-    from src.llm import get_llm
 
-    llm = get_llm()
     tasks = load_tasks(tasks_path)
     cur_year = datetime.datetime.now().year
 
@@ -246,12 +244,11 @@ def run_benchmark(
     review_rows: list[dict] = []
 
     tok_keys = ("prompt_tokens", "completion_tokens", "total_tokens", "requests", "failed_requests")
-    tok_sum_start = {k: int(getattr(llm, "total_usage", {}).get(k, 0)) for k in tok_keys}
 
     t_bench0 = time.perf_counter()
     for idx, task in enumerate(tasks, start=1):
         agent = Agent()
-        tok_before = {k: int(getattr(llm, "total_usage", {}).get(k, 0)) for k in tok_keys}
+        tok_before = {k: int(getattr(getattr(agent, "llm", None), "total_usage", {}).get(k, 0)) for k in tok_keys}
         per_turn = []
         runtime_errors: list[str] = []
 
@@ -284,7 +281,7 @@ def run_benchmark(
         sc["wall_s"] = round(task_wall_s, 3)
         sc["history_len_after"] = len(agent.history)
         sc["runtime_errors"] = runtime_errors
-        tok_after = {k: int(getattr(llm, "total_usage", {}).get(k, 0)) for k in tok_keys}
+        tok_after = {k: int(getattr(getattr(agent, "llm", None), "total_usage", {}).get(k, 0)) for k in tok_keys}
         task_tokens = {k: tok_after[k] - tok_before[k] for k in tok_keys}
         sc["tokens"] = task_tokens
         sc["n_tool_calls_last_turn"] = len(final_trace)
@@ -342,7 +339,7 @@ def run_benchmark(
     calc_calls_total = sum(1 for r in review_rows for t in r["final_trace"] if t.get("tool") == "calculator")
     calc_calls_ok = sum(1 for r in review_rows for t in r["final_trace"] if t.get("tool") == "calculator" and t.get("ok"))
 
-    tok_total = {k: int(getattr(llm, "total_usage", {}).get(k, 0)) - tok_sum_start[k] for k in tok_keys}
+    tok_total = {k: sum(int(s["tokens"][k]) for s in all_scores) for k in tok_keys}
     usage_reported = tok_total["total_tokens"] > 0
 
     latencies = sorted(s["wall_s"] for s in all_scores)
@@ -350,6 +347,7 @@ def run_benchmark(
 
     summary = {
         "benchmark": "P1-4 Agent End-to-End Function Calling Benchmark",
+        "run_tag": run_tag,
         "created_at_local": time.strftime("%Y-%m-%d %H:%M:%S"),
         "config": meta,
         "task_file": str(Path(tasks_path).name),
@@ -423,6 +421,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--review-out", default="experiments/agent_eval_p1_4_review.jsonl")
     parser.add_argument("--max-steps", type=int, default=4)
     parser.add_argument("--sleep", type=float, default=0.2)
+    parser.add_argument("--run-tag", default="primary", help="写入 summary JSON 的 run_tag 标识（如 pass2_token_audit）")
     args = parser.parse_args(argv)
     if hasattr(sys.stdout, "reconfigure"):
         sys.stdout.reconfigure(encoding="utf-8")
@@ -435,6 +434,7 @@ def main(argv: list[str] | None = None) -> int:
         env_file=args.env_file,
         sleep_between=args.sleep,
         max_steps=args.max_steps,
+        run_tag=args.run_tag,
     )
     m = summary["metrics"]
     print("\n==== Agent E2E 核心指标 ====")
