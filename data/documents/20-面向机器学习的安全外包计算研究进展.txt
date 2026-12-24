@@ -1,0 +1,1751 @@
+[Page 1]
+面向机器学习的安全外包计算研究进展
+陈珍珠1,2　周纯毅1　苏　铓1　高艳松1　付安民1,2
+1 （南京理工大学计算机科学与工程学院　南京　210094）
+2 （广西可信软件重点实验室（桂林电子科技大学）广西桂林　541004）
+  （zz-chen@outlook.com）
+Research Progress of Secure Outsourced Computing for Machine Learning
+Chen Zhenzhu1,2 , Zhou Chunyi1 , Su Mang1 , Gao Yansong1 , and Fu Anmin1,2
+1  （School of Computer Science and Engineering, Nanjing University of Science and Technology, Nanjing 210094）
+2  （Guangxi Key Laboratory of Trusted Software(Guilin University of Electronic Technology), Guilin, Guangxi 541004）
+Abstract　Based on machine learning, the digital transformation of traditional industries brings a massive data
+growth, while the intelligent enhancement of products services raises the demand for computing power. Cloud
+computing, relying on flexible resource deployment, can provide inexpensive and convenient outsourced computing
+services for users with limited resources, enabling them to complete model training and model hosting for machine
+learning. It also contributes to the intelligent improvement of products and services and promotes the growth of the
+digital economy. However, data and model outsourcing come with a transfer of control, which may pose data leakage
+risk and computational security issues. In recent years, the security issues of machine learning outsourcing have
+received increasing public attentions and academic concerns. In this paper, we systematically reviewed the research
+work on machine learning security outsourcing in the year of 2018−2022 the past five years. We first present different
+outsourced modes, including model training and model hosting modes classified by the task phase, single-cloud and
+multi-cloud modes classified by the number of cloud service providers. Then we summarize the characteristics of
+outsourced models under different modes. Next, we focus on the research progress related to machine learning secure
+outsourced  computing  from  the  perspective  of  typical  machine  learning  algorithms  such  as  logistic  regression,
+Bayesian classification, support vector machine, decision tree and neural network, and provide an in-depth description
+and  analysis.  Finally,  we  analyze  and  discuss  the  limitations  from  different  perspectives,  as  well  as  potential
+challenges and opportunities.
+Key words　cloud computing；outsourced computing；machine learning；transfer learning；privacy preserving
+摘　要　依靠机器学习，传统产业的数字化转型带来了海量数据增长，而产品服务的智能化提升则刺激了
+算力需求. 云计算的灵活资源调配可以为资源有限的企业和用户提供便宜便捷的外包计算服务，实现机
+器学习的模型训练和模型托管，加快产品和服务的智能化建设，促进数字经济增长. 然而，数据和模型外
+包伴随控制权转移，可能带来数据泄露风险和计算安全问题. 近年来，机器学习的外包安全问题受到越来
+越多研究者的关注，并取得了一些显著成果. 通过对2018—2022年这5年国内外机器学习安全外包研究
+ 
+ 
+收稿日期：2022-08-29；修回日期：2023-01-18
+基金项目：国家自然科学基金项目（62072239，62002167）；江苏省自然科学基金项目（BK20211192，BK20200461）；广西可信软件重点实验室研究
+课题（KX202029）
+This work was supported by the National Natural Science Foundation of China（62072239, 62002167），the Natural Science Foundation of Jiangsu
+Province（BK20211192, BK20200461），and the Project of Guangxi Key Laboratory of Trusted Software（KX202029）.
+通信作者：付安民（fuam@njust.edu.cn） 
+计算机研究与发展 DOI：10.7544/issn1000-1239.202220767
+Journal of Computer Research and Development 60（7）：1450−1466，2023
+
+[Page 2]
+工作调研，首先对现有主流的外包模型进行分类和特征归纳，依据任务阶段将外包模型划分为模型训练
+和模型托管模式，以及依据云服务商数量将外包模式划分为单云模式和多云模式. 其次重点从逻辑回归、
+朴素贝叶斯分类、支持向量机、决策树和神经网络等典型机器学习算法角度对机器学习安全外包计算相
+关研究进展进行了深入阐述和分析. 最后从不同角度分析和讨论了目前机器学习安全外包研究存在的不
+足，并展望未来面临的挑战和机遇.
+关键词　云计算；外包计算；机器学习；迁移学习；隐私保护
+中图法分类号　TP391
+ 
+伴随网络通信、云计算、人工智能技术的快速
+发展，大数据已经融入医疗、教育、金融、电商等多
+个行业领域，新技术应用屡见不鲜. 智能医疗、智能
+交通、智能电网等一系列泛在计算应用场景的普及
+标志着云计算和机器学习技术在智能终端数据处理
+上已融为一体[1]. 尽管近年来，终端智能化衍生出分
+布式计算模式，推动计算由云端趋向边端和终端，但
+是终端数据过载和传输速率提高也给云计算带来新
+的生机[2]. 目前，云计算仍然呈现蓬勃发展态势. 据
+Statista的统计数据[3]显示，全球云计算市场持续增长，
+在2021年的销售额接近4 000亿美元，而预计到
+2023年底这一数额将达到5 917.9亿美元.
+众所周知，云计算是一种按需配给资源的商业
+计算模式[4]. 通过配备大量商用计算机群，云服务商
+可以为用户提供可伸缩的计算资源和灵活的综合云
+服务，包括但不限于服务器、存储、数据库、网络、
+软件、数据分析和商业智能等. 企业采用按需付费，
+无需大量的前期投资即可快速访问所需的计算资源，
+更快研究和开发创新产品，并有效降低研发成本[5].
+此外，集成软件即服务（software as a service，SaaS）、
+平台即服务（platform as a service，PaaS）和基础设施即
+服务（infrastructure as a service，IaaS）的云供应商可以
+为企业提供从创新到运营所需的一切技术和服务，
+迎接数字时代的挑战，其中包括人工智能、区块链和
+物联网等创新技术. 特别是，随着大数据时代的到来，
+数据处理的计算开销和资源消耗越来越大，计算任
+务变得日益复杂. 面对产品以及业务智能需求时，资
+源有限的企业可以将机器学习任务外包给云服务商，
+通过借助云计算的处理能力和分析技术，完成信息
+挖掘和数据处理，同时节省升级计算设备带来的高
+昂费用.
+机器学习是一种使机器模仿智能人类行为能力
+的人工智能技术[6]. 通过辅以数字、照片或文本数据，
+机器学习算法让计算机通过经验学习进行编程（即
+构建模型）. 数据越多，模型性能越好. 因此，机器学
+习模型训练需要强大的数据存储和处理能力. 通过
+资源连接，云计算可以承接该计算服务，帮助用户轻
+松试验各种机器学习技术. 此外，企业还可以将机器
+学习模型托管在云端，经由API接口为目标客户提
+供推理服务. 相比于点对点（peer to peer，P2P）模式，
+云端托管可以减少因网络带宽或服务器故障出现的
+访问延迟问题，高效执行任务. 同时，云端资源的可
+扩展性为托管模型的调整和改进提供可能，避免了
+数据迁移带来的额外开销.
+尽管将机器学习任务外包给云服务商优点众多，
+但由于云端计算不透明且缺少有效监管，外包计算
+的数据隐私性和计算安全性仍受到外界质疑. 为了
+解决面向机器学习外包计算的安全难题，学术界和
+产业界人员着手做了一系列研究. 不同于模幂运算[7]、
+矩阵计算[8-9]等传统基础计算的外包安全研究，面向
+机器学习外包安全研究更着重于技术应用，平衡安
+全与性能. 此外，云提供商也开始致力于安全技术研
+究，以应对潜在的威胁和满足用户的监管要求. 公有
+云、私有云、混合云以及多云合作的复杂计算模式
+和终端设备整体计算能力的提升都给外包计算安全
+带来更复杂的挑战[10].
+因此，本文重点调研和分析了2018—2022年网
+络与信息安全领域的四大顶级会议（IEEE S&P，ACM
+CCS，NDSS，USENIX Security）以及IEEE TDSC，TIFS
+等著名安全期刊论文. 基于这些研究成果，本文梳理
+了这5年来研究者提出的面向机器学习的安全外包
+计算方案，文献来源分析统计如图1所示. 可以发现，
+面向机器学习的安全外包计算研究成果总量不多，
+呈逐年持平态势且每年都有顶级会议论文产出. 从
+图1（b）关于文献的研究主题可以看到，这5年的研
+究主要关注逻辑回归、朴素贝叶斯分类、支持向量
+机、决策树和神经网络等典型机器学习算法. 研究文
+献的统计情况反映了面向神经网络的安全外包研究
+隐藏着大量尚待发掘的问题值得研究人员继续跟进.
+本文的主要贡献包括3个方面：
+陈珍珠等：面向机器学习的安全外包计算研究进展 1451
+
+[Page 3]
+1）给出了安全外包计算的通用框架和威胁模型，
+结合目前机器学习安全外包研究成果，从外包的机
+器学习任务阶段和云服务商数量，对计算模型进行
+了分类，总结了不同分类模式下的外包模型特点.
+2）重点从逻辑回归、贝叶斯分类、支持向量机、
+决策树和神经网络等机器学习典型算法深入分析了
+现有安全外包计算研究进展，并对面向机器学习的
+安全外包计算研究进行了对比分析与探讨.
+3）结合机器学习和云计算技术发展特点，分析
+了现有机器学习安全外包研究工作存在的不足，并
+重点从数据安全与效率平衡、计算完整性保护和迁
+移学习安全外包3个方面探讨了机器学习外包安全
+研究面临的挑战以及未来研究方向.
+ 1　安全外包计算典型模型
+本节简要介绍了外包计算威胁模型以及安全外
+包计算的系统框架.
+ 1.1　外包计算与威胁模型
+外包计算通过将计算问题委托给云服务商处理，
+无需额外购买和升级计算设备，解决了用户资源受
+限的困境. 不过，外包计算并未考虑服务提供商的安
+全可靠性. 云服务商是营利商业个体，可能因逐利而
+非法收集用户数据. 此外，由于云端操作的无监督和
+不透明，用户获取的计算结果可能因硬件故障或外
+部攻击而不符合要求. 如图2所示，外包计算主要包
+含半可信云服务商和恶意云服务商2种威胁模型[11].
+1）半可信云服务商. 诚实遵守外包协议，正确进
+行计算. 一旦获得正确的结果，半可信云服务商向用
+户发送结果. 尽管如此，由于用户的外包数据和计算
+结果可能含有对半可信云服务商有用的信息，因此，
+云服务商可能觊觎用户的数据，私自留存进行转卖
+或商业分析.
+2）恶意云服务商. 相当于一个恶意的攻击者，在
+计算过程中可能偏离外包协议的正确流程. 恶意云
+服务商不仅试图从用户的数据中学习隐私信息，而
+且还会故意伪造结果，欺骗用户以节省计算资源.
+外包计算面临的威胁主要包括数据泄露和结果
+不可靠. 因此，外包计算安全主要包括2个方面[12]：
+1）数据机密性. 指对用户外包给云服务商的输
+入和输出数据进行保护，使其隐私信息不被非授权
+者（即云服务商）获取和利用的特性.
+2）计算完整性. 指对计算输出结果进行验证，保
+证数据按照用户指定要求进行处理，计算任务没有
+被未经授权的方式进行修改，其输出结果满足计算
+任务的要求.
+云服务商可能受利益驱使损害外包计算的数据
+机密性和计算完整性. 为了外包计算服务的良好发
+展，提供保护用户利益的安全外包方案需要着重考
+虑数据机密性和计算完整性保护问题.
+ 1.2　安全外包计算框架
+安全外包计算系统包含2个不同实体：用户和云
+服务器. 用户加密数据后将计算任务外包给云服务
+器处理，云服务器完成计算后，将计算结果发送给用
+户进行验证和解密[13]. 因此，安全外包计算通用模型[1]
+一般包含5个模块：密钥生成、数据加密、任务计算、
+ 
+0
+5
+10
+15
+20
+25
+30
+0
+1
+2
+3
+4
+5
+6
+7
+8
+逻辑回归
+朴素贝叶斯分类
+支持向量机
+决策树
+神经网络
+文献总计
+文献数量
+研究主题
+2018 年
+2019 年
+2020 年
+2021 年
+2022 年
+文献总计
+0
+2
+4
+6
+8
+10
+12
+14
+0
+2
+4
+6
+8
+10
+12
+2018
+2019
+2020
+2021
+2022
+文献总计
+文献数量
+四大顶会
+其他期刊或会议
+文献总计
+年份
+(a) 文献来源统计
+CCF期刊或会议
+(b) 研究主题统计
+ 
+Fig. 1　Statistics analysis of research literature source from 2018 to 2022
+图 1　2018—2022年调研文献来源统计分析
+ 
+半可信
+用户
+发送密文数据
+返回计算结果
+伪造结果，欺骗用户
+计算完整性
+数据机密性
+获取用户明文数据
+恶意
+云服务商
+ 
+Fig. 2　Threat model for outsourced computing
+图 2　外包计算威胁模型
+1452 计算机研究与发展　 2023，60 （7）
+
+[Page 4]
+结果验证和数据解密. 5个模块以链式联结，模型框
+架如图3所示.
+  
+密钥生成 数据加密
+结果驾证数据解密
+任务计算
+云服务商
+用户
+ 
+Fig. 3　General model for secure outsourced computing
+图 3　安全外包计算通用模型 
+1）密钥生成. 根据外包协议设计，密钥生成模块
+会设计相应的密钥生成算法生成密钥（单个密钥或
+公私钥对）并完成密钥的分配. 该模块可以由用户或
+者可信第三方完成.
+2）数据加密. 对用户需要外包的计算问题，数据
+加密模块会对问题中涉及的隐私数据进行加密. 数
+据加密算法的设计需要考虑用户输入和输出的隐私
+安全. 考虑到数据安全性，该模块一般只由用户完成.
+3）任务计算. 当用户将加密后的计算任务委托
+给云服务商后，云服务商根据用户要求完成计算.
+4）结果验证. 对云服务商返回的结果，结果验证
+模块会验证结果输出的正确性，判定云服务商是否
+如约履行计算. 该模块确保了计算完整性.
+5）数据解密. 数据解密模块是对验证后的计算
+结果进行解密操作，获取计算结果的明文. 该模块由
+用户完成，因此在确保云服务商返回的结果满足要
+求后，该模块才生效，以免给用户增加不必要的计算
+开销.
+ 2　机器学习安全外包计算模型
+本节分别从外包的机器学习任务阶段和云服务
+商数量等不同分类模式下，详细阐述机器学习安全
+外包计算模型的特点.
+ 2.1　机器学习任务阶段
+一个机器学习模型的完整任务阶段包括模型训
+练和模型推理. 模型训练是通过揭示数据相关性从
+而构建利用该相关性评估目标数据的模型. 因此，模
+型训练需要通过机器学习算法输入样本数据，利用
+机器学习算法帮助识别和学习数据特征属性，特别
+是将处理后的数据输出与样本输出相关联，利用相
+关性的结果对模型进行了修正，从而使模型得到预
+期输出. 模型推理是模型通过简化并使用训练获得
+的能力对待验证的目标数据执行推理，获得预期结果.
+在机器学习中，模型训练由于相比模型推理资
+源消耗更多，因此也是用户常考虑外包的计算任务.
+不过随着产业智能化发展，模型推理的商用场景增
+多，用户也会将推理任务委托给云服务商，以节省时
+间和计算资源. 考虑到用户的需求即委托给云服务
+器的任务不同，面向机器学习的安全外包计算研究
+一般可分为模型训练和模型托管2种模式，如图4所示.
+1）模型训练模式，如图4（a）所示. 模型训练中，
+一般包含2类个体：用户和云服务商. 用户担任数据
+提供者角色，云服务商承担模型训练任务. 出于对数
+据保护的需要，用户会将训练数据加密后再发送给
+云服务商，要求其训练目标模型. 云服务商需要在密
+文数据上构建模型，期间可能与用户进行计算交互.
+为了确保有效的数据保护和密文计算，模型中也会
+引入可信实体进行密钥生成和分发. 此外，方案中也
+可能引入多个云服务商共同承担计算任务.
+2）模型托管模式，如图4（b）所示. 与模型训练模
+式不同，模型托管外包场景下的用户并非模型所有者，
+而是查询者. 模型所有者将训练好的模型托管到云
+端，要求云服务商代理模型推理任务. 用户发送查询
+数据给云服务商，云服务商根据模型推理，向用户返
+回查询结果. 为了保护数据隐私，用户将查询数据进
+ 
+查询用户用户(数据提供者)
+...可信实体
+密文数据
+云服务商
+密钥分配
+密钥分配
+训练
+交互
+交互
+模型
+云服务商
+推理
+模型 模型所有者
+查询数据
+加密后托管
+加密
+查询
+......
+ (a) 模型训练模式 (b) 模型托管模式
+ 
+Fig. 4　Two modes classified by task phase of machine learning
+图 4　按机器学习任务阶段分类的2种模式
+陈珍珠等：面向机器学习的安全外包计算研究进展 1453
+
+[Page 5]
+行加密，且要求查询结果对云服务商保密. 推理过程
+一般不要求模型所有者参与，即支持模型所有者离线.
+尽管这2种模式中用户数据需要进行加密，但是
+模型训练模式的协议设计侧重云端密文计算的实现；
+模型托管模式则专注用户和云服务商之间的交互.
+针对同一种机器学习算法，虽然2种模式分管机器
+学习任务的不同阶段，但是两者的算法计算操作相
+似，其安全计算协议可以相互拓展和借鉴.
+ 2.2　云服务商数量
+针对数据机密性保护，机器学习外包计算研究
+采用了多种方法，如全同态加密（fully homomorphic
+encryption，FHE）、差分隐私、安全多方计算（multi-
+party computation，MPC）等. 根据采用的数据保护方法，
+需要考虑采用单个云服务商模式还是多个云服务商
+模式帮助用户完成外包计算任务. 因此，考虑到涉及
+的云服务商数量，面向机器学习的安全外包计算研
+究还可分为单云（云服务器数量为1）模式和多云（云
+服务器数量大于等于2）模式，如图5所示.
+1）单云模式，如图5（a）所示. 单云模式中，用户
+将机器学习计算任务（模型训练或者推理）外包给一
+个云服务商进行处理. 用户不需要考虑数据分割或
+模型切割. 因此，单云模式的最大优点在于其简单高
+效，更容易协调. 不过，单云模式通常采用FHE加密
+实现数据保护，而该密文操作资源消耗极大，会极大
+地增加用户的训练费用或查询时间.
+2）多云模式，如图5（b）所示. 多云模式中，机器
+学习计算任务交由多个云服务商共同处理. 云服务
+商通过一系列安全多方协议完成模型训练或推理.
+各个云服务商以用户的部分数据作为输入，并在整
+个计算过程中保持数据隐私性，然后将结果返回给
+用户. 多云模式可以帮助用户采用非密码学工具，如
+加性秘密共享方式来保护数据隐私. 因此，云服务商
+可以更快地处理计算任务. 此外，多云模式可以避免
+单点故障，即使其中一个模块无法访问，用户仍然可
+以执行一些关键任务. 不过，多云模式安全假设高，
+一般要求云服务商之间不串通共谋.
+单云模式和多云模式的选择取决于计算和通信
+的取舍. 单云模式不需要用户与多个云服务商交互，
+亦不需要云服务商之间的交互，因此通信开销较小.
+但是，支持单云下的密文计算一般只能选择FHE. 多
+云模式可以通过数据分割实现隐私保护，避免了复
+杂的密文计算，但同时计算过程中也需要用户与云
+服务商之间的交互，同时增加了多个云服务商的多
+轮交互计算. 因此，出于实用性考虑，单云模式和多
+云模式的选择要同时考虑具体机器学习算法和计算
+场景，并做好安全性和效率的权衡.
+ 2.3　小　结
+通过对2018—2022年这5年机器学习的安全外
+包相关文献采用的模型进行统计，发现机器学习的
+安全外包计算研究重点由模型训练趋向模型托管，
+单云模式与多云模式的应用情况基本持平，如图6
+所示. 从2021—2022年的研究情况来看，机器学习安
+全外包研究已经趋向多云模式. 相比于面向基础计
+算的外包计算研究多采用同态加密（homomorphic
+encryption，HE），且因通信问题和共谋威胁而较少采
+用MPC支持多云模式，而面向机器学习的安全外包
+研究偏向应用型，MPC协议在多云模式中也崭露头
+角. 外包计算是用户用金钱换取计算资源，因此安全
+外包计算方案的设计需要考虑数据机密性和计算完
+整性保护之外，还需要平衡计算效率. 例如，高安全
+性的FHE支持云服务商进行任意密文计算，但是计
+算高昂，不利于模型在云端的训练和应用部署. 因此，
+模式的选择与数据隐私保护和计算效率的平衡密不
+可分.
+ 
+用户
+云服务商
+训练
+发送
+数据
+数据
+模型
+模型
+......
+加密
+推理
+模型所有者
+加密
+查询
+...
+训练
+交互 交互
+交互
+推理
+查询托管
+用户
+...
+云服务商C1 云服务商C2 云服务商Cn
+(a) 单云模式 (b) 多云模式
+返还
+ 
+Fig. 5　Two modes classified by the number of cloud service providers
+图 5　按云服务商数量分类的2种模式
+1454 计算机研究与发展　 2023，60 （7）
+
+[Page 6]
+根据统计调研，表1给出了机器学习外包计算模
+型应用趋势特点，具体总结为4个方面： 
+Table 1　Features of Machine Learning Outsourced
+Computing Modes
+表 1 机器学习外包计算模型的特点
+模式应用趋势 特点
+由模型训练到模型托管
+支持多用户
+减少用户与云服务商交互
+支持密文托管
+支持用户离线
+支持模型机密性保护
+考虑半可信云服务器威胁
+由单云到多云
+分摊计算，支持 MPC协议
+减少用户与云服务商交互
+支持用户离线
+增加恶意云服务器的威胁
+ 
+1）云服务器和数据源由单个趋向多个. 机器学
+习模型的训练和推理涉及多种计算，包括线性计算
+和非线性计算. 单云模式中一般采用FHE来支持多
+种运算，保护数据隐私，但FHE会严重拖慢模型计算
+进程. 多云模式的引用可以分摊计算，加快计算进程.
+此外，机器学习基于数据建立统计模型进行分析预
+测，算法由数据驱动. 因此，用户趋向聚集多源数据
+或者多个用户共同委托云服务器训练模型来提高机
+器学习模型性能. 不过，多数据源场景中需要考虑不
+同密钥加密的密文对模型计算的影响.
+2）用户端计算由在线趋向离线. 面向机器学习
+的安全外包计算方案需要考虑现实应用场景. 模型
+所有者将模型托管在云端以降低实施和运行成本，
+同时用户期望减少查询等待时间（即响应时间）. 因
+此，机器学习安全外包研究考虑将用户与云服务器
+的交互计算转移到云服务器之间，以支持用户离线.
+3）外包阶段由训练趋向推理，模型托管由明文
+趋向密文. 随着分布式学习[14]的兴起，机器学习模型
+训练方式趋向分布式. 受此影响，面向机器学习的安
+全外包研究将重点转向模型托管的安全问题. 在模
+型托管中，相比私有评估（即明文模型托管），密文模
+型托管外包除了需要保护查询数据和结果隐私外，
+还需要考虑模型机密性保护问题，安全性更高.
+4）威胁模型主要考虑半可信. 随着监管规范要
+求和竞争加大，机器学习安全外包研究主要考虑半
+可信威胁，去掉了计算完整性考虑. 但是，验证模块
+的缺失并没有为用户节省很多计算开销，而多云和
+多用户模式的引入增加了隐私泄露的风险.
+这些趋势表明了机器学习外包计算面临的安全
+威胁多元且复杂. 根据应用场景，针对性选择模型部
+署模式，定制设计算法模块对机器学习安全外包研
+究至关重要.
+ 3　典型机器学习算法安全外包计算研究进展
+本节根据机器学习常见的不同算法，对2018—
+2022年的相关安全外包计算研究工作进行了梳理和
+分析，总结了目前研究存在的问题及不足之处.
+ 3.1　逻辑回归
+X
+
+逻辑回归[15]是一种统计模型，是监督学习中常
+用的预测二元结果的分类器. 逻辑回归本质是将线
+性回归的输出用Sigmoid函数进行映射来估计事件
+发生的概率，即输出结果数值在0和1之间. 给定变
+量 和模型参数 ，逻辑回归模型表示为
+logit (X) = 1
+1 +e T X : （1）
+ 
+文献[16]针对模型训练提出了一个基于HE的
+逻辑回归安全外包方案. 相比于之前的逻辑回归外
+包研究工作[17-18]，该方案主要解决了2个问题：1）由
+于计算量较小，基于推理阶段的安全外包难以应用
+于训练阶段；2）云端的密文计算量大，并随着多项式
+级数增加呈指数增长. 该方案采用近似FHE方案和
+近似Bootstrapping方法来减少计算开销. 一方面，通
+过支持高效的近似计算的FHE方案加密训练数据，
+同时采用Nesterov加速梯度法作为优化方法和最小
+二乘拟合方法模拟Sigmoid函数，可以快速计算出复
+杂操作的近似结果并避免密文除法操作. 另一方面，
+设计并行化Bootstrapping操作算法，将密文分割成多
+个小块，并行执行Bootstrapping，可以显著提高整体
+性能. 此外，该方案通过对训练数据集分区，将子数
+据集打包成一个密文，避免了密文重构的额外开销.
+实验证明，该方案具有较好的性能提升，但引入的加
+ 
+模型训练 模型托管 单云 多云
+31%
+69%
+53%
+47%
+(a) 按机器学习任务阶段 (b) 按云服务商数量 
+ 
+Fig. 6　Model statistics of machine learning security outsourced
+research
+图 6　机器学习安全外包研究模型统计
+陈珍珠等：面向机器学习的安全外包计算研究进展 1455
+
+[Page 7]
+密方案对训练模型的精度和性能的影响并不显著.
+文献[19]重点探讨了生物医学场景中的逻辑回
+归模型在公共云环境下的训练问题，提出了SecureLR
+框架，帮助研究人员利用云计算对生物医学数据进
+行学习和预测. 基于HE和软件保护扩展SGX的安
+全硬件，SecureLR考虑采用双云模式，一个执行HE
+计算，另一个支持安全硬件计算. 相比于文献[16]的
+方案，SecureLR采用了HE和安全硬件相结合的混合
+模式，提供了一种多层面的数据提供方法. 文献[16]
+和文献[19]都采用了密文批处理，用一种单指令多
+数据（single instruction multiple data，SIMD）的方式实
+现并行处理，提高计算效率.
+D1
+fs
+跟进研究[20-21]延续了应用FHE加密数据和模拟
+Sigmoid函数的设计，但是在细节上略有差异. 文献[20]
+改用泰勒展开式进行逼近Sigmoid函数，而文献[21]
+仍然选用最小二乘法. 除此之外，文献[21]提出的
+P2OLR方案允许数据所有者和云服务器在训练过程
+中交互，判断密文训练的模型是否满足要求，避免错
+误训练浪费资源. 不过尽管FHE支持密文加法和乘
+法，但逼近Sigmoid函数的多项式每一次运算都会叠
+加噪声，而Bootstrapping操作虽然可以重置噪声，但
+计算成本极大. 为此，文献[22]提出了一种不同的隐
+私保护方法支持逻辑回归的安全外包. 该方法不需
+要用多项式逼近Sigmoid函数以及预先确定多项式
+级数，而是将其转化为对应的岭回归逻辑函数并采
+用层次HE方法. 如图7所示，该方案包括3个步骤：
+1）用未加密的数据集 训练教师模型 ，从目标标签
+中提取概率；2）利用加密教师模型推导出加密数据
+D2
+D2
+集 的逻辑值，通过均值匹配进行优化；3）在 上训
+练岭回归. 具体来说，该方案通过将加密变量和非加
+密变量的运算分开从而采用免Bootstrapping的层次
+HE方法实现数据保护，同时采用均值匹配缓解了由
+于未加密数据和加密数据分布差异而导致的模型性
+能下降问题. 实验表明，应用层次HE方法不仅具有
+更好的分类效果，且计算时间更短.
+  
+第1步: 训练教师模型
+数据集D1训练模型fs: x1
+i→y1
+i 通过加密模型得到Enc( fs)
+用D2࿞਀加密模型Enc( f )
+第2步: 均值匹配
+第3步: 脊回归
+(x1
+i, y1
+i) fs
+L(y1
+i, l1
+i)arg min
+l1
+i
+l1
+i
+Σi
+L(l2
+i, l2
+i)arg minΣi
+Σi
+y1
+i
+Σi
+l2
+i
+Σi
+Enc(x2
+i, y2
+i)
+Enc(x2
+i, l2
+i) ^Enc(l2
+i)
+Enc( fs) Enc(l2
+i)
+: y1
+i
+Σi
+:= ~
+~
+~
+Enc( f )
+^
+θ
+θ
+ 
+Fig. 7　Training logistic regression by ridge regression
+图 7　通过岭回归训练逻辑回归 
+表2总结了已有的逻辑回归外包方案的对比情
+况. 可以看到，现有的逻辑回归外包方案主要采用单
+云模式且重点考虑模型训练阶段的外包安全问题.
+尽管现有方案都倾向采用密文打包，用SIMD实现并
+行化处理以提高计算效率，但是在实际应用中FHE
+带来的计算开销不容乐观. 此外，现有的方案都假定
+参与实体为半可信或可信且不共谋，但是在现实世
+界中仍然存在恶意参与者破坏或窃取模型. 因此，如
+何在恶意敌手假设下提高外包方案的安全性并降低
+计算开销需要进一步研究. 
+Table 2　Comparison of Logistic Regression Outsourced Schemes
+表 2 逻辑回归外包方案对比
+来源 单云/多云 外包阶段 加密工具 Sigmoid函数逼近 威胁模型 支持SIMD
+文献[16] 单云 训练 近似FHE 最小二乘拟合多项式 半可信 √
+文献[19] 多云 训练 层次 HE，SGX 泰勒展开式 半可信 √
+文献[20] 单云 托管 FHE 泰勒展开式 半可信 ×
+文献[21] 单云 训练 FHE 最小二乘拟合多项式 半可信 √
+文献[22] 单云 训练 层次 HE 半可信 √
+ 
+ 3.2　朴素贝叶斯分类
+X = (x1; x2; …; xd)
+fc1; c2; …; cmg
+fP(C = c1); P(C = c2); …;
+P(C = cm )g
+{
+ff p(xj = vjC = ci )gv2Vj
+gd
+j=1
+}m
+i=1
+X
+ci
+j
+v
+朴素贝叶斯分类[23]是基于贝叶斯定理的分类算
+法集合，通过对数据属性集和数据类之间建立概率
+关系判定数据的类别. 给定数据 、类
+别集 、先验概率 
+ 和条件概率 （ 
+是类 时的第 个属性为 的概率），则朴素贝叶斯分
+类定义为
+y = arg
+ci
+maxP(C = ci)
+d∏
+j=1
+p(xj = vjC = ci): （2）
+ 
+文献[24]专注朴素贝叶斯分类的推理外包，提
+出了一种朴素贝叶斯分类模型的安全托管方案. 如
+图8所示，模型所有者采用Paillier算法对分类器进
+行加密后将其托管到云端，并向用户授权查询令牌
+和私钥. 授权用户用私钥加密查询数据，而云服务器
+存储加密模型，并对授权用户的查询做出响应. 该方
+1456 计算机研究与发展　 2023，60 （7）
+
+[Page 8]
+案通过加法HE同时完成分类器模型和用户数据的
+机密性保护. 不过，该方案需要用户和服务器频繁交
+互，通信开销较大，对资源受限的用户并不友好. 因
+此，文献[25]提出了改进方案. 改进方案引入了一个
+可信处理器，承接原本查询过程中用户需要完成的
+解密操作，使用户在与服务器不超过2次的交互后
+即可获得查询结果.  
+用户
+云服务商
+模型所有者 ...
+加密模型
+ 
+查询响应
+加密查询数据
+ 
+解密结果
+查询结果
+查询数据
+令牌
+模型
+{Enc(w), Enc(x)}→ Enc(P)
+w→Enc(w) x→Enc(x) Enc(P)→i
+ 
+Fig. 8　Naive Bayes classification model hosting framework
+图 8　朴素贝叶斯分类模型托管框架 
+文献[26]指出文献[24]的方案容易遭受替换攻
+击，被窃取模型信息，即查询用户可以在执行argmax
+协议期间特意替换一些值从而恢复模型参数. 针对
+这一漏洞，文献[26]引入了盲化技术，向模型添加特
+定的扰动值，使恶意用户无法在执行替换攻击后获
+得模型参数的有效信息. 此外，方案改用OU加密算
+法[27]，减少了用户与服务器之间的交互次数，提高了
+计算效率. 实验证明，该方案可以在防止替换攻击造
+成的信息泄露下有效降低计算成本和通信负担.
+文献[28]重点关注朴素贝叶斯分类的训练外包.
+针对现有研究[29-30]中存在的不支持多个数据提供者
+和统计信息泄露的问题，文献[28]将Paillier加密算
+法和差分隐私技术相结合，提出了多数据源的朴素
+贝叶斯学习外包方案. 该方案通过Paillier算法加密
+数据，支持不同数据所有者上传的密文加法计算，利
+用差分隐私向训练模型中添加噪声，使模型使用者
+无法从训练器判定数据所有者是否拥有某个样本.
+不过，文献[28]的作者未在实验中提供模型性能的
+评估结果，尚无法确定差分隐私对模型准确度是否
+产生影响.
+针对在线疾病风险诊断，文献[31]基于贝叶斯
+分类设计了支持模型动态更新的疾病风险评估CARER
+方案. CARER方案实现了云服务器上的模型训练到
+模型推理的承接. 模型提供商可以收集多个医疗中
+心的密文数据进行模型训练和更新，同时为用户提
+供疾病风险预测服务. CARER方案引入了一个可信
+实体用来分发密钥. 相比于之前的研究，CARER方案
+通过将密钥切割和聚合，防止模型提供商恢复医疗
+中心的数据统计信息，同时支持模型的明文训练，提
+高了模型计算效率.
+表3总结了已有的朴素贝叶斯分类外包方案的
+对比情况. 可以看到，现有的朴素贝叶斯分类外包方
+案都采用单云模式，但会考虑引入可信实体承担密
+钥处理工作以增加安全性. 考虑到朴素贝叶斯分类
+算法中以加法操作为主，大部分方案选用Paillier
+加密算法保护数据和模型的机密性. 不过，与逻辑回
+归外包研究类似，现有方案都只考虑半可信安全，尽
+管文献[26]考虑了存在恶意用户情况，但是仅针对
+文献[24]的漏洞，不具有普适性，计算完整性保护问
+题仍待解决.
+ 3.3　支持向量机
+N
+f(x1; y1); (x2; y2); …; (xN ; yN )g
+yi 2 f 1; 1g ，
+i 2 f 1; 2; …; Ng
+w  x +b = 0
+支持向量机[32]是一种常见的监督机器学习模型，
+它主要用来解决二分类问题. 支持向量机通过训练
+数据集在高维空间寻找超平面分隔数据点来确定决
+策边界. 支持向量机也可以通过为每一类数据创建
+一个分类器，解决多分类问题. 假设训练集包含 个
+样本即 ，其中 
+ . 对线性可分问题，可以直接寻找决策
+超平面 . 分类器模型定义为
+f (t) = sgn(w  t +b) = sgn
+■|||||■
+N∑
+i=1
+
+i yi xi  t +b
+■|||||■， （ 3）
+ 
+
+i
+sgn()
+K (x; t) =
+(x  t +1)p
+p
+其中 是拉格朗日乘子， 是符号函数. 对非线性
+可分问题，需要利用核函数（如多项式核函数 
+ ，其中 表示多项式的次数）将数据映射到
+高维特征空间，将其转化为线性可分问题. 此时，分
+类器模型定义为
+Table 3　Comparison of Naive Bayesian Classification Outsourced Schemes
+表 3 朴素贝叶斯分类外包方案对比
+来源 单云/多云 引入可信实体 外包阶段 加密工具 威胁模型 数据机密性 模型机密性 通信量
+文献 [24] 单云 × 推理 Paillier 半可信 × × 高
+文献 [25] 单云 √ 推理 Paillier 半可信 √ √ 中
+文献 [26] 单云 × 推理 OU 恶意用户 √ √ 低
+文献 [28] 单云 × 训练 Paillier 半可信 √ √ 高
+文献 [31] 单云 √ 训练+推理 Paillier 半可信 √ × 高
+陈珍珠等：面向机器学习的安全外包计算研究进展 1457
+
+[Page 9]
+f (t) = sgn
+■|||||■
+N∑
+i=1
+
+i yi K(xi; t) +b
+■|||||■: （4）
+ 
+[ [
+z mod10l
+] ]
+
+[ [
+r mod10l
+] ]
+[ [
+(z +r)mod10l
+] ]
+尽管之前关于支持向量机外包安全研究[33-34]已
+经采用相关隐私保护技术，如随机扰动、加法同态和
+安全多方计算，尝试解决了外包训练中存在的数据
+隐私问题，但是后续的研究发现它们仍然存在可靠
+性和安全性问题. 比如，文献[35]指出文献[34]的
+Paillier密文计算中由于存在溢出风险， 
+ （*表 示 同 态 密 文 乘 法 ）不 一 定 等 于 
+ ，因此云服务器可能返回错误的分类
+结果. 为了解决这一问题，文献[35]采用了一种混合
+方法，将HE和混淆电路（garbled circuits，GC）结合，
+避免溢出风险，减少计算时间.
+针对模型仅支持单个数据所有者的问题[34]，文
+献[36]则在制药应用场景下探讨了多数据源的支持
+向量机训练外包安全问题，提出了POD方案. POD
+方案支持云服务器采用多个数据所有者的数据来训
+练支持向量机模型，并提供查询. 为了解决多用户采
+用不同密钥加密的密文不支持同态计算的问题，
+POD方案特别设计安全域转换算法，将不同密钥中
+的密文转换为一个域，支持密文计算. 同时，针对密
+文的明文长度存在溢出的问题，设计了分数近似协
+议减小明文长度. 然而，文献[37]认为只给定密文情
+况下无法判定明文长度，因此该分数近似协议并不
+实用. 为此，设计了一种控制浮点数在安全计算过程
+中比特长度的协议，强化了分数近似协议，消除了预
+知消息长度的前提.
+除此之外，文献[38]针对现有研究[39]中存在计
+算开销大的问题，提出了PPSVM方案. 该方案通过
+使用SIMD技术来加速支持向量机中内积求和操作，
+即线性计算，同时使用近似方法来计算符号函数，即
+非线性计算部分. 文献[40]考虑了恶意云服务器伪
+造结果欺骗用户的情况，针对半可信和恶意威胁模
+型提出了解决方案AADP. 该方案综合使用安全哈希
+函数、Householder变换和随机排列，保证了数据机密
+性、模型机密性以及结果可验证性. 文献[41]则考虑
+了恶意用户对模型隐私的影响，提出了一种基于多
+分类支持向量机的隐私保护医疗诊断方案. 该方案
+采用DT-PKC和BGN密码系统，保护用户数据隐私，
+同时提出了用户认证机制用于规避非法用户对诊断
+系统的恶意攻击. 如图9所示，方案AADP要求对每
+个用户身份进行真实性验证（如医疗资质），验证通
+过后会分发给用户一个包含公钥、颁发者、过期日
+期等信息的文件. 发送查询请求时，用户需要在第三
+方的协助下发送时间戳和证明文件. 但是，由于方案
+AADP采用的BGN加密算法是基于双线性映射，增
+加了同态乘法的计算开销，降低了方案的计算效率.
+  
+云服务商第三方
+Q
+用户
+生成公钥pkc
+和私钥skc
+生成公钥pku
+和私钥sku
+生成公钥pka
+和私钥ska
+生成资质文件并签名
+数字证书Q = (P, S)
+生成时间戳 验证通过
+生成公共参数和
+验证身份发生查询请求
+Hash(pku, time)→Ts 
+pkc
+pkc
+对身份资质M加密
+M Enc (M)
+公钥Gen(Q)→K, pk
+Ts, Q
+解密并验证身份资质
+Enc(M) Mskc
+skc
+HP
+SH
+SHA1
+ 
+Fig. 9　User authentication mechanism
+图 9　用户身份认证机制 
+表4总结了已有的支持向量机外包方案的对比
+情况. 可以看到，现有的支持向量机外包方案大多采
+用HE技术. 但是由于计算中涉及非线性操作，部分
+方案采用在线交互的模式. 通过用户与服务器多次
+交互对中间结果进行加解密完成非线性计算，给用
+户带来额外的计算和通信开销. 尽管有研究[40]考虑
+解决了支持向量机外包中的计算完整性保护问题，
+但是提出的方案对矩阵盲化的数据大小比较缺乏正
+确性推导. 因此，文献[40]方案的有效性也存在质疑，
+支持向量机外包中的计算完整性保护问题仍值得后
+续跟进. 
+Table 4　Comparison of Support Vector Machine Outsourced Schemes
+表 4 支持向量机外包方案对比
+来源 单云/多云 加密模型 引入可信实体 外包阶段 加密工具 威胁模型 结果可验证性 多次交互
+文献[35] 单云 √ × 推理 Paillier+GC 半可信 × √
+文献[36] 多云 √ √ 训练+推理 DT-PKC 半可信 × ×
+文献[37] 多云 √ √ 训练 DT-PKC 半可信 × √
+文献[38] 单云 × × 推理 FHE 半可信 × ×
+文献[40] 多云 √ √ 推理 矩阵盲化 恶意云 √ √
+文献[41] 单云 × √ 推理 DT-PKC / BGN 恶意用户 × √
+1458 计算机研究与发展　 2023，60 （7）
+
+[Page 10]
+3.4　决策树
+决策树是一种树形结构的非参数监督学习算法，
+是目前最流行的机器学习算法之一，用于回归和分
+类. 决策树包含1个根节点、多个内部节点和叶节点，
+节点之间通过分支连接，每个节点通常有2个或多
+个从其延伸的节点. 分支是连接节点的箭头，通过在
+根节点和内部节点上采用阈值比较，决定分支走向，
+形成决策路径. 目前常用的决策树生成算法有ID3，
+C4.0，C5.0等[42].
+早先关于决策树的外包安全研究[43-45]主要集中
+在私有评估上，即云服务器持有明文形式的模型. 大
+多数方案依赖FHE，GC，ORAM保护用户的查询数据，
+计算开销较大. 文献[46]探讨了私有评估中3个子协
+议：特征选择、比较和路径评估，分析并评估了分别
+使用加性HE和GC时协议的效率，发现采用混合协
+议可以有效提高模型的评估效率. 文献[47]则针对
+协议执行轮次进行改进，通过将树表示为一个数组，
+将执行深度控制在树的深度.
+文献[48]提出了一种密文模型托管的安全外包
+方案. 该方案基于双云模式，采用加性秘密共享方法
+解决了模型托管和推理过程中的安全输入特征选择、
+决策节点评估和推理结果生成保护问题. 具体而言，
+查询用户将特征向量分成2个秘密共享，分别分发
+给2个云服务器，云服务器收到数据后进行交互计
+算运行决策树算法，并发送结果给用户解密. 整个查
+询过程不需要用户在线. 之后，研究人员又在拓展版
+文献[49]中提出了一个基于多项式的结果生成算法，
+进一步降低了用户的通信开销. 不过，文献[50−51]
+指出文献[49]方案的计算成本随节点数量呈指数增
+长，不适用于大规模树，并提出了优化方案. 针对密
+文模型托管，文献[52]也提出了一种决策树分类外
+包方案. 不同的是，该方案采用了单云模式，并将决
+策树转换为决策表，如图10所示. 决策树转换可以将
+模型推理转换为决策表查找. 具体来说，模型所有者
+通过将决策树分类器转换为一个决策表，并采用可
+搜索对称加密对其处理后再托管到云服务器上. 用
+户加密数据特征后再发送给服务器进行查询. 云服
+务器通过对比加密表格搜索预测值，并发给用户. 相
+比其他方案，该方案在保证模型和数据机密性的同
+时也降低了用户和云服务器之间的通信开销. 文献[53]
+则在此基础上，考虑了恶意用户威胁，引入了用户身
+份认证协议.
+针对现有方案不支持密文数据上的模型训练问
+题，文献[54]提出了一个具有隐私保护的外包方案
+支持决策树的训练和预测. 该方案采用FHE，并利用
+密钥管理服务（key management service，KMS）提供密
+钥支持多个云服务器在密文数据上进行模型训练和
+模型预测. 不过该方案需要满足密钥一致性，可能存
+在不适用于多数据源场景. 文献[55]将重点转向多
+数据源场景下的模型训练外包，构建了PPDT方案，
+并针对私有评估提出了PPDE方案. 这2个方案都采
+用了DT-PKC加密算法保护数据隐私. 此外，考虑到
+云服务器无法对密文数据集进行最佳属性划分，设
+计了不分割数据集的决策树训练方法，分别满足3
+种隐私级别：2个服务器都知道数据属性频率；只有
+1个服务器知道数据属性频率；2个服务器都不知道
+数据属性频率. 在模型训练后，经过训练的云服务器
+得到决策树模型以提供私有评估服务.
+文献[56]提出了由多个模型所有者托管决策树
+进行联合决策的外包方案，即随机森林安全外包方
+案. 相比于单个决策树分类器托管，随机森林安全外
+包方案需要对多个决策树分类结果进行聚合得到最
+后结果. 因此，该方案需要模型所有者们创建一个联
+合密钥，然后用分密钥加密模型再托管到云端. 在收
+到用户的查询请求后，云服务器会对单个加密的随
+机森林安全外包方案模型执行推理并计算聚合的结果.
+考虑到现实世界中数据流的存在，文献[57]将
+模型训练和推理过程动态连接在一起，即模型可以
+针对标签数据和无标签数据，在训练和推理中来回
+切换，并提出了EnclaveTree方案. 该方案包含2个执
+行区以及2个缓冲区：透明训练区、透明推理区，训
+练缓冲区和推断缓冲区. 缓冲区用于接收加密的带
+标签和无标签数据，分别进行训练和推理. EnclaveTree
+方案会周期性读取一批数据样本进行训练，并用矩
+阵盲化技术进行加密. 与现有的决策树方案相比，
+EnclaveTree不仅支持数据流处理，且通信和计算开
+销更小. 此外，文献[58]结合树编码方法、共享无关
+选择功能和安全计算构造了决策树外包方案，隐藏
+决策树评估过程中被访问节点，并将通信复杂性优
+化到O（d）.
+ 
+决策树
+b1
+b2
+b3
+c1
+c3
+c3 c2
+类别
+0 0 0
+0 0 1
+0 1 0
+0 1 1
+1 0 0
+1 0 1
+1 1 0
+1 1 1
+决策表
+转换
+b1||b2||b3
+c1
+c1
+c1
+c1
+c3
+c3
+c2
+c3
+ 
+Fig. 10　Decision tree transformation
+图 10　决策树转换
+陈珍珠等：面向机器学习的安全外包计算研究进展 1459
+
+[Page 11]
+表5总结了现有决策树外包方案对比情况. 通过
+分析可以发现，现有的决策树外包研究主要关注模
+型托管安全问题，而且主要采用HE或秘密共享实现
+数据机密性保护. 决策树推理主要包括3个部分：特
+征选择、比较和路径评估. 对模型托管，尤其是密文
+模型托管，需要考虑密文比较协议和路径评估协议
+的设计，避免比较次数增多带来的通信开销和路径
+暴露带来的信息泄露. 
+Table 5　Comparison of Decision Tree Outsourced Schemes
+表 5 决策树外包方案对比
+来源 单云/多云 加密模型 外包阶段 加密工具 威胁模型 支持随机森林 离线
+文献 [46] 单云 × 推理 HE+ GC+OT 半可信 × ×
+文献 [47] 单云 × 推理 GC, OT, ORAM 半可信 × ×
+文献 [49] 多云 √ 推理 秘密共享 半可信 × √
+文献 [50] 多云 √ 训练+推理 FHE 半可信 √ √
+文献 [51] 多云 √ 推理 GC+秘密共享 恶意用户 × √
+文献 [52] 单云 √ 推理 对称加密 半可信 × √
+文献 [53] 单云 √ 推理 HE 恶意用户 × ×
+文献 [54] 多云 √ 推理 HE+秘密共享 半可信 × √
+文献 [55] 多云 × 训练+推理 DT-PKC+秘密共享 半可信 × √
+文献 [56] 单云 √ 推理 多密钥 HE+OT 半可信 √ ×
+文献 [57] 单云 √ 训练+推理 矩阵盲化 半可信 × √
+文献 [58] 单云 √ 推理 HE 半可信 × √
+ 
+ 3.5　神经网络
+神经网络[59]是机器学习中最为常用的监督学习
+算法，也是深度学习算法的核心. 神经网络由多个人
+工神经元联结组成，包括输入层、1个或多个隐藏层
+和1个输出层. 除了输入层外，其他层神经元都会进
+行数据处理. 单层的神经网络也称为单层感知机，其
+只包含输入层和输出层，是最小学习单元，其模型表
+示为
+f (x) = (w  x +b)， （5）
+ 
+w
+b
+()
+其中 和 是模型参数， 是输出神经元的激活函数.
+神经网络可以看作由多个感知机联结而成.
+O(n3)
+文献[60]针对单层感知机（single layer perceptron，
+SLP）的训练和推理提出了一种安全外包方案. 该方
+案利用矩阵盲化技术加密训练数据和查询数据，保
+证了数据机密性. 不过，文献[61]指出该方案中用户
+端计算开销为 ，并没有为用户节省开销. 对此，
+文献[61]将盲化矩阵替换为稀疏矩阵，并设计了结
+果验证协议，在降低用户计算开销的同时保护了计
+算完整性. 不过由于单层感知机的应用较少，不适用
+于大规模数据，因此未有其他外包安全研究继续
+跟进.
+文献[62]针对深度神经网络的训练和推理提出
+了一种基于多密钥的安全外包方案. 该方案支持多
+个用户加密数据上传给云服务器进行模型训练和推
+理. 多密钥技术的采用使得云服务器可以进行密文
+转换，完成模型训练. 文献[63]引入了双云模式，采
+用加性秘密共享和数据分割完成了区域卷积神经网
+络（region convolutional neural network，R-CNN）的安全
+训练外包. 相比采用多密钥和秘密共享对训练数据
+加密引入了额外的计算开销，文献[64]借鉴了联邦
+学习的思想，将深度神经网络（deep neural network，
+DNN）的训练分为2部分. 多个用户在本地训练DNN
+的初始层进行特征提取，然后上传特征，将剩余层训
+练外包给云服务器. 该方案可以避免数据加密操作
+的同时防止数据泄露. 除此之外，文献[65]采用秘密
+共享，引入了3个云服务器完成DNN的模型训练；而
+文献[66]采用了矩阵盲化技术加密训练样本，降低
+了用户和云端的计算开销. 不过文献[66]方案并未
+对模型更新中的非线性计算部分给出说明，其方案
+有效性存在疑问.
+除了模型训练外包外，文献[67]还考虑了分布
+式学习框架下模型训练后的托管问题. 为了避免模
+型的泄露，引入了一个监管者共同托管模型，监管者
+和云服务器同构MPC协议，重构乘法和非线性L-
+ReLU激活函数，并分享基于查询数据的计算结果.
+文献[68]提出了一种用于医疗诊断的神经网络推理
+外包方案MediSC，该方案针对神经网络中的线性层
+和非线性层设计了计算协议，同时采用秘密共享技
+1460 计算机研究与发展　 2023，60 （7）
+
+[Page 12]
+术，减少了服务器和用户之间的交互，降低了延迟.
+除了医疗场景外，文献[69−70]还分别考虑了移动式
+磁感测定系统中的特征提取和图像去噪服务. 此外，
+文献[71]针对模型推理过程中存在的延迟问题做出
+了改进，但是方案的计算和通信开销较大，跟进研究
+[72-73]对此做了改进. 文献[74]考虑了恶意用户存在的情况；文
+献[75−80]引入了双云设置加快计算进程. 如图11所
+示，双云模式中，数据采用秘密共享协议进行分割，
+然后分别发给2个云服务商. 服务商之间采用MPC
+协议进行模型计算，得到的结果也采用秘密共享形
+式分别发给用户. 最后，用户组合得到结果. 除此之
+外，文献[81−84]也考虑了恶意云存在的情况，将双
+云设置拓展到多云设置，解决了在诚实多数环境下
+的模型推理安全问题.
+表6总结了已有的神经网络外包方案的对比情
+况. 可以看到，神经网络外包方案已经逐渐由单云模
+式转向多云模式. 相比于其他的分类模型，神经网络
+的模型训练和计算更为复杂. 因此，多云模式可以引
+入秘密共享协议，比密文计算更能提升方案计算效
+率. 相对于单云模式，多云模式中常采用GC和秘密
+共享，在实用性方面其通信开销仍然较大. 现有采用
+多云模式的外包方案已经考虑了恶意云服务商的威
+胁，但是其解决方案是引入多云，且没有考虑出现共
+谋情况下的数据和模型隐私安全.
+ 3.6　对比分析与讨论
+通过对典型机器学习安全外包计算研究深入调
+研，可以发现面向应用型的外包计算研究已经从简
+单模型拓展到复杂模型，但是由复杂的训练外包转
+向模型托管. 尽管目前大多数外包方案主要基于半
+Table 6　Comparison of Neural Network Outsourced Schemes
+表 6 神经网络外包方案对比
+来源 算法 单云/多云 外包阶段 加密工具 威胁模型 可验证 模型隐私
+文献[60] SLP 单云 训练+推理 矩阵盲化 半可信 × √
+文献[61] SLP 单云 训练+推理 矩阵盲化 恶意云 √ √
+文献[62] DNN 单云 训练+推理 DT-PKC 半可信 × √
+文献[63] R-CNN 多云 训练 秘密共享 半可信 × √
+文献[64] DNN 单云 训练 加噪 半可信 × ×
+文献[65] CNN 多云 训练 秘密共享 半可信 × ×
+文献[66] DNN 单云 训练 矩阵盲化 半可信 × √
+文献[67] DNN 多云 推理 秘密共享 半可信 × √
+文献[68] DNN 多云 推理 秘密共享 半可信 × ×
+文献[69] CNN 多云 推理 秘密共享 半可信 × ×
+文献[70] DNN 多云 推理 秘密共享 半可信 × √
+文献[71] CNN 单云 推理 加性HE 半可信 × ×
+文献[72] DNN 单云 推理 HE+ GC+秘密共享 半可信 × √
+文献[73] CNN 单云 推理 HE+秘密共享 半可信 × √
+文献[74] CNN 单云 推理 HE+ GC+秘密共享 恶意用户 × √
+文献[75] CNN 多云 推理 GC+秘密共享 半可信 × √
+文献[76] DNN 多云 推理 GC 恶意云 × √
+文献[77] DNN 多云 推理 HE+秘密共享 半可信 × √
+文献[78] DNN 多云 训练+推理 GC+秘密共享 半可信 × √
+文献[79−80] DNN 多云 推理 秘密共享 半可信 × √
+文献[81−84] CNN 多云 推理 GC+秘密共享 恶意云 × √
+ 
+云服务商S1
+查询数据
+结果
+模型
+模型推理过程
+0
+A
+X
+1
+AX
+0
+AZ
+1
+A
+Z [W]1
+[W]0
+SCONV
+SBN
+SReLU
+SMP
+云服务商S0
+ 
+Fig. 11　DNN inference in two cloud modes
+图 11　双云模式下的DNN推理
+陈珍珠等：面向机器学习的安全外包计算研究进展 1461
+
+[Page 13]
+可信威胁，但是仍有研究尝试解决恶意云服务器和
+恶意用户存在下的数据隐私保护问题. 相比针对基
+础计算的安全外包方案，机器学习安全外包计算研
+究在数据保护技术的选择和协议构建上更注重实际
+应用. 比如，决策树外包研究在解决模型托管问题时，
+主要采用HE或秘密共享而非计算开销极大的FHE.
+除此之外，单云模式中引入可信实体以及采用多云
+模式分担计算，也是为适应实际模型计算中的数据
+机密性保护做出的努力.
+根据调研分析，总结3个机器学习安全外包计算
+研究进展趋势：
+1）数据保护技术由单一趋向混合. 面向简单分
+类模型的外包方案一般采用单一的加密技术，如FHE
+或加性HE，而面向决策树和神经网络的外包方案较
+多采用HE、GC和秘密共享的两者结合或三者结合.
+混合技术的使用避免了开销过大的密文计算，同时
+也减少了用户与云服务器的交互，易于方案的实际
+部署.
+2）问题的解决思路多样化. 基础计算的安全外
+包方案按照计算类型设计数据保护协议，但面向机
+器学习的外包方案中由于每种模型涉及的计算操作
+不同，较多且复杂，因此协议设计可以依据模型特点
+做出改变. 比如，在决策树外包计算研究中可以将决
+策树模型转换成决策表，由密文搜索代替密文比较.
+在支持向量机外包计算研究中则可采用增加用户和
+服务器交互，对中间结果进行加解密，解决密文的非
+线性计算问题.
+3）威胁模型开始讨论恶意云服务器和恶意用户
+的存在. 尽管在面向简单模型的安全外包研究中较
+少考虑恶意云服务器和恶意用户对数据隐私的威胁，
+但是有研究已经针对恶意用户提出了身份认证的要
+求，且考虑引入多云解决恶意云服务器对模型计算
+安全造成的威胁. 不过与传统的计算完整性保护不
+同，现有研究提出的解决方案主要针对隐私保护，即
+数据隐私和模型隐私，未针对验证问题提出相应的
+验证机制.
+ 4　挑战与机遇
+通过对现阶段机器学习安全外包研究现状的深
+入调研，发现机器学习安全外包研究虽然已经取得
+了一些显著的成果，但是仍然存在不足之处. 本节从
+待改进、未解决和新出现3个层面分析总结机器学
+习安全外包研究面临的问题和挑战以及潜在机遇.
+ 4.1　数据安全与效率权衡
+为了保护数据机密性，目前大多数机器学习安
+全外包方案大多采用牺牲通信或计算来换取数据安
+全，即采用多云模式结合数据分割或者单云模式结
+合HE. 但是，从外包计算的实用角度来看，密文计算
+或多云租赁不仅对用户的本地计算提出挑战，也增
+加了云端消耗，即用户花费. 特别对于模型托管中的
+查询用户来说，查询前的数据加密操作和查询过程
+密文计算造成的延迟都可能降低用户的模型使用意
+愿，不利于模型所有者的商业发展目的. 因此，如何
+同步平衡外包方案中的计算和通信开销、减少用户
+本地消耗、降低用户和云服务器的交互轮次，是机器
+学习安全外包研究目前待改进的问题.
+ 4.2　计算完整性保护
+计算完整性保护是外包计算安全研究的核心之
+一，但是面向机器学习的安全外包方案大部分只考
+虑半可信威胁，即数据隐私问题. 尽管有研究者探索
+了在恶意云环境下的安全性问题，但是只涉及简单
+分类器，如支持向量机[40]、单层感知机[61]，面向复杂
+模型（如神经网络）的计算完整性保护工作仍存在空
+白. 现实世界中，单云模式中可能因为出现单点故障
+而计算错误. 多云模式中如果一方出现恶意计算，则
+会因为监管缺失无法判定责任所属. 此外，模型训练
+中的计算完整性也同样重要. 关于机器学习的模型
+安全研究[85]已经发现后门攻击可以在不破坏模型性
+能的情况下对模型安全造成影响. 尽管目前后门攻
+击只涉及明文模型，但是这也说明仅通过验证数据
+集判定模型性能是否良好不足以保护计算完整性.
+因此，为用户设计模型完整性和结果正确性验证机
+制可以有效增强机器学习外包方案的安全性，这也
+是机器学习安全外包研究目前未解决的问题.
+ 4.3　迁移学习安全外包
+现有的机器学习安全外包研究已经考虑了多用
+户多数据源场景下的模型训练外包问题，说明数据
+多样性有助于模型性能提升. 但是，多用户场景存在
+用户异构性，即用户数据、计算能力和需求不同，异
+构性会影响外包方案的实际部署. 为解决这一问题，
+可以考虑迁移学习的安全外包. 迁移学习可以在较
+少训练数据情况下训练高性能模型，同时减少训练
+时间和计算资源. 在公众数据安全意识提高和数据
+获取困难的情况下，用户可以在较少数据时利用迁
+移学习训练模型. 因此，设计迁移学习安全外包方案，
+帮助模型所有者安全托管教师模型，支持多用户采
+用云资源按需训练学生模型，以及如何实现数据短
+1462 计算机研究与发展　 2023，60 （7）
+
+[Page 14]
+缺下的模型训练，是机器学习安全外包研究新出现
+的挑战.
+ 5　结　　论
+机器学习技术推动了现代社会的数字化发展，
+企业借助云资源完成产品和服务的智能化优化，具
+有广泛应用，然而云计算安全问题逐渐显露引起了
+学术界的广泛关注. 本文通过深入调研面向机器学
+习的安全外包研究成果，按任务阶段和云服务商数
+量对模型进行分类，总结了不同分类模式下外包模
+型的特点. 同时发现，现有研究的外包模型趋向模型
+推理，且较多采用多云模式. 然后，集中分析了国内
+外的相关研究工作，按逻辑回归、朴素贝叶斯分类、
+支持向量机、决策树和神经网络等算法讨论了目前
+取得的研究进展. 最后，从不同角度分析和讨论了目
+前机器学习安全外包研究待改进、未解决以及新出
+现的问题，并探讨了未来面临的挑战和机遇.
+作者贡献声明：陈珍珠提出了整体框架，负责内
+容设计、论文撰写和最后版本修订；周纯毅负责完成
+文献整理、分析和最终审核；苏铓针对论文框架和表
+述提出指导意见并修改论文；高艳松针对研究进展
+分析提出了指导意见并进行了完善；付安民针对整
+体论文提出了指导意见并修改论文.
+参　考　文　献
+ Li  Yin,  Chen  Yong,  Zhao  Jingxin,  et  al.  Survey  of  ubiquitous
+computing  security[J].  Journal  of  Computer  Research  and
+Development, 2022, 59（5）: 1054−1081 （in Chinese）
+（李印，陈勇，赵景欣，等. 泛在计算安全综述[J]. 计算机研究与发展，
+2022，59（5）：1054−1081）
+［1］
+ Zhou Jun, Shen Huajie, Lin Zhongyun, et al. Research advances on
+privacy  preserving  in  edge  computing[J].  Journal  of  Computer
+Research and Development, 2020, 57（10）: 2027−2051 （in Chinese）
+（周俊，沈华杰，林中允，等. 边缘计算隐私保护研究进展[J]. 计算机
+研究与发展，2020，57（10）：2027−2051）
+［2］
+ Statista.  Public  cloud  services  end-user  spending  worldwide  from
+2017  to  2023[EB/OL].  [2022-08-15].  https://www.statista.com/
+statistics/273818/global-revenue-generated-with-cloud-computing-
+since-2009/
+［3］
+ Shan Zihao, Ren Kui, Blanton M, et al. Practical secure computation
+outsourcing: A survey[J]. ACM Computing Surveys, 2019, 51（2）:
+1−40
+［4］
+ Zhou Lei, Fu Anmin, Yang Guomin, et al. Efficient certificateless［5］
+multi-copy integrity auditing scheme supporting data dynamics[J].
+IEEE  Transactions  on  Dependable  and  Secure  Computing,  2022,
+19（2）: 1118−1132
+ Liu Bo, Ding Ming, Shaham S, et al. When machine learning meets
+privacy: A survey and outlook[J]. ACM Computing Surveys, 2022,
+54（2）: 1−36
+［6］
+ Li Shuai, Fu Anmin, Su Mang, et al. Secure and verifiable protocol for
+outsourcing group power exponent to a single server[J]. Journal of
+Computer Research and Development, 2018, 55（11）: 2482−2489 （in
+Chinese）
+（李帅，付安民，苏铓，等. 基于单服务器的群上幂指数安全外包计
+算方案[J]. 计算机研究与发展，2018，55（11）：2482−2489）
+［7］
+ Nie  Hengtai,  Wang  Shaohui.  A  matrix  multiplication  outsourcing
+calculation scheme in cloud environment[J]. Computer Technology
+and Development, 2018, 28（8）: 119−123 （in Chinese）
+（聂恒太，王少辉. 云环境下矩阵乘法外包计算方案[J]. 计算机技术
+与发展，2018，28（8）：119−123）
+［8］
+ Fu Anmin, Chen Zhenzhu, Mu Yi, et al. Cloud-based outsourcing for
+enabling  privacy-preserving  large-scale  non-negative  matrix
+factorization[J]. IEEE Transactions on Services Computing, 2022,
+15（1）: 266−278
+［9］
+ Li Xiaowei, Chen Benhui, Yang Dengqi, et al. Review of security
+protocols in edge computing environments[J]. Journal of Computer
+Research and Development, 2022, 59（4）: 765−780 （in Chinese）
+（李晓伟，陈本辉，杨邓奇，等. 边缘计算环境下安全协议综述[J]. 计
+算机研究与发展，2022，59（4）：765−780）
+［10］
+ Kumar M, Sharma S C, Goel A, et al. A comprehensive survey for
+scheduling techniques in cloud computing[J]. Journal of Network and
+Computer Applications, 2019, 143: 1−33
+［11］
+ Domingo-Ferrer  J,  Farras  O,  Ribes-González  J,  et  al.  Privacy-
+preserving cloud computing on sensitive data: A survey of methods,
+products and challenges[J]. Computer Communications, 2019, 140:
+38−60
+［12］
+ Shama T, Wang Tian, Giulio C D, et al. Towards inclusive privacy
+protections in the cloud[C]//Prof of the 18th Int Conf on Applied
+Cryptography and Network Security. Berlin: Springer, 2020: 337−359
+［13］
+ Zhou  Chunyi,  Chen  Dawei,  Wang  Shang,  et  al.  Research  and
+challenge of distributed deep learning privacy and security attack[J].
+Journal  of  Computer  Research  and  Development,  2021,  58（5）:
+927−943 （in Chinese）
+（周纯毅，陈大卫，王尚，等. 分布式深度学习隐私与安全攻击研究
+进展与挑战[J]. 计算机研究与发展，2021，58（5）：927−943）
+［14］
+ Kleinbaum  D  G,  Klein  M.  Logistic  Regression:  A  Self-learning
+Text[M]. Berlin: Springer, 2010
+［15］
+ Han K, Hong S, Cheon J H, et al. Logistic regression on homomorphic
+encrypted data at scale[C]//Proc of the 31st AAAI Conf on Artificial
+Intelligence. Palo Alto, CA: AAAI, 2019: 9466−9471
+［16］
+ Bos  J  W,  Lauter  K,  Naehrig  M.  Private  predictive  analysis  on
+encrypted medical data[J]. Journal of Biomedical Informatics, 2014,
+50: 234−243
+［17］
+ Aono Y, Hayashi T, Trieu P L, et al. Scalable and secure logistic
+regression via homomorphic encryption[C]//Proc of the 6th ACM
+［18］
+陈珍珠等：面向机器学习的安全外包计算研究进展 1463
+
+[Page 15]
+Conf on Data and Application Security and Privacy. New York: ACM,
+2016: 142−144
+ Jiang Yichen, Hamer J, Wang Chenghong, et al. SecureLR: Secure
+logistic  regression  model  via  a  hybrid  cryptographic  protocol[J].
+IEEE/ACM  Transactions  on  Computational  Biology  and
+Bioinformatics, 2018, 16（1）: 113−123
+［19］
+ Fan Yongkai, Bai Jianrong, Lei Xia, et al. Privacy preserving based
+logistic regression on big data[J]. Journal of Network and Computer
+Applications, 2020, 171: 1−10
+［20］
+ Yu Xiaopeng, Zhao Wei, Huang Yunfan, et al. Privacy-preserving
+outsourced logistic regression on encrypted data from homomorphic
+encryption[J]. Security and Communication Networks, 2022, 2022:
+1−17
+［21］
+ Byun  J,  Lee  W,  Lee  J.  Parameter-free  HE-friendly  logistic
+regression[J]. Advances in Neural Information Processing Systems,
+2021, 34: 8457−8468
+［22］
+ Murphy K P. Naive Bayes classifiers[EB/OL]. [2022-08-15]. https://
+www.cs.ubc.ca/~murphyk/Teaching/CS340-Fall06/reading/NB.pdf
+［23］
+ Li  Tong,  Huang  Zhengan,  Li  Ping,  et  al.  Outsourced  privacy-
+preserving classification service over encrypted data[J]. Journal of
+Network and Computer Applications, 2018, 106: 100−110
+［24］
+ Li  Tong,  Li  Xuan,  Zhong  Xingyi,  et  al.  Communication-efficient
+outsourced  privacy-preserving  classification  service  using  trusted
+processor[J]. Information Sciences, 2019, 505: 473−486
+［25］
+ Chai Yanting, Zhan Yu, Wang Baocang, et al. Improvement on a
+privacy-preserving outsourced classification protocol over encrypted
+data[J]. Wireless Networks, 2020, 26（6）: 4363−4374
+［26］
+ Okamoto T, Uchiyama S. A new public-key cryptosystem as secure as
+factoring[C]//Proc  of  the  17th  Int  Conf  on  the  Theory  and
+Applications  of  Cryptographic  Techniques.  Berlin:  Springer,  1998:
+308−318
+［27］
+ Li Tong, Li Jin, Liu Zheli, et al. Differentially private naive Bayes
+learning over multiple data sources[J]. Information Sciences, 2018,
+444: 89−104
+［28］
+ Vaidya J, Shafiq B, Basu A, et al. Differentially private naive Bayes
+classification[C]//Proc of 2013 IEEE/WIC/ACM Int Joint Conf on
+Web Intelligence and Intelligent Agent Technologies. Piscataway, NJ:
+IEEE, 2013: 571−576
+［29］
+ Huai Mengdi, Huang Liusheng, Yang Wei, et al. Privacy-preserving
+naive Bayes classification[C]//Proc of the 8th Int Conf on Knowledge
+Science,  Engineering  and  Management.  Berlin:  Springer,  2015:
+627−638
+［30］
+ Wang Fengwei, Zhu Hui, Lu Rongxing, et al. Achieve efficient and
+privacy-preserving  disease  risk  assessment  over  multi-outsourced
+vertical datasets[J]. IEEE Transactions on Dependable and Secure
+Computing, 2020, 19（33）: 1492−1504
+［31］
+ Pisner D A, Schnyer D M. Support Vector Machine[M]. New York:
+Academic Press, 2020
+［32］
+ Lin K P, Chen M S. Privacy-preserving outsourcing support vector
+machines  with  random  transformation[C]//Proc  of  the  16th  ACM
+SIGKDD Int Conf on Knowledge Discovery and Data Mining. New
+York: ACM, 2010: 363−372
+［33］
+ Rahulamathavan Y, Phan R C W, Veluru S, et al. Privacy-preserving
+multi-class  support  vector  machine  for  outsourcing  the  data
+classification  in  cloud[J].  IEEE  Transactions  on  Dependable  and
+Secure Computing, 2014, 11（5）: 467−479
+［34］
+ Li Xingxin, Zhu Youwen, Wang Jian, et al. On the soundness and
+security  of  privacy-preserving  SVM  for  outsourcing  data
+classification[J].  IEEE  Transactions  on  Dependable  and  Secure
+Computing, 2017, 15（5）: 906−912
+［35］
+ Liu  Ximeng,  Deng  R  H,  Choo  K  K  R,  et  al.  Privacy-preserving
+outsourced  support  vector  machine  design  for  secure  drug
+discovery[J]. IEEE Transactions on Cloud Computing, 2018, 8（2）:
+610−622
+［36］
+ Wang Jing, Wu Libing, Wang Huaqun, et al. An efficient and privacy-
+preserving outsourced support vector machine training for Internet of
+medical  things[J].  IEEE  Internet  of  Things  Journal,  2020,  8（1）:
+458−473
+［37］
+ Huang Hai, Wang Yongjian, Zong Haoren. Support vector machine
+classification  over  encrypted  data[J].  Applied  Intelligence,  2022,
+52（6）: 5938−5948
+［38］
+ Barnett A, Santokhi J, Simpson M, et al. Image classification using
+non-linear support vector machines on encrypted data[EB/OL]. [2022-
+08-15].https://eprint.iacr.org/2017/857.pdf
+［39］
+ Shao Yuhang, Tian Chengliang, Han Lidong, et al. Privacy-preserving
+and  verifiable  cloud-aided  disease  diagnosis  and  prediction  with
+hyperplane  decision-based  classifier[J].  IEEE  Internet  of  Things
+Journal, 2022, 9（21）: 21648−21661
+［40］
+ Chen Yange, Mao Qinyu, Wang Baocang, et al. Privacy-preserving
+multi-class support vector machine model on medical diagnosis[J].
+IEEE Journal of Biomedical and Health Informatics, 2022, 26（7）:
+3342−3353
+［41］
+ Charbuty  B,  Abdulazeez  A.  Classification  based  on  decision  tree
+algorithm for machine learning[J]. Journal of Applied Science and
+Technology Trends, 2021, 2（1）: 20−28
+［42］
+ Bost R, Popa R A, Tu S, et al. Machine learning classification over
+encrypted  data[C/OL]//Proc  of  the  22nd  Symp  on  Network  and
+Distributed System Security. Piscataway, NJ: IEEE, 2015[2022-08-
+15].  https://www.ndss-symposium.org/wp-content/uploads/2017/09/
+04_1_2.pdf
+［43］
+ Wu D J, Feng T, Naehrig M, et al. Privately evaluating decision trees
+and  random  forests[C]//Proc  of  Privacy  Enhancing  Technologies
+Symp. Berlin: Springer, 2016: 335−355
+［44］
+ Tai  R  K  H,  Ma  J  P  K,  Zhao  Yongjun,  et  al.  Privacy-preserving
+decision trees evaluation via linear functions[C]//Proc of European
+Symp  on  Research  in  Computer  Security.  Berlin:  Springer,  2017:
+494−512
+［45］
+ Kiss Á, Naderpour M, Liu Jian, et al. Sok: Modular and efficient
+private  decision  tree  evaluation[C]//Proc  of  Privacy  Enhancing
+Technologies Symp. Berlin: Springer, 2019: 187−208
+［46］
+ Tueno  A,  Kerschbaum  F,  Katzenbeisser  S.  Private  evaluation  of
+decision trees using sublinear cost[C]//Proc of Privacy Enhancing
+Technologies Symp. Berlin: Springer, 2019: 266−286
+［47］
+ Zheng Yifeng, Duan Huayi, Wang Cong. Towards secure and efficient［48］
+1464 计算机研究与发展　 2023，60 （7）
+
+[Page 16]
+outsourcing of machine learning classification[C]//Proc of the 24th
+European Symp on Research in Computer Security. Berlin: Springer,
+2019: 22−40
+ Zheng  Yifeng,  Duan  Huayi,  Wang  Cong,  et  al.  Securely  and
+efficiently outsourcing decision tree inference[J]. IEEE Transactions
+on Dependable and Secure Computing, 2022, 19（3）: 1841−1855
+［49］
+ Akavia  A,  Leibovich  M,  Resheff  Y  S,  et  al.  Privacy-preserving
+decision  trees  training  and  prediction[J].  ACM  Transactions  on
+Privacy and Security, 2022, 25（3）: 1−30
+［50］
+ Ma J P K, Zhao Yongjun, Tai R K H. Let's stride blindfolded in a
+forest: Sublinear multi-client decision trees evaluation[C/OL]//Proc of
+the  28th  Symp  on  Network  and  Distributed  System  Security.
+Piscataway,  NJ:  IEEE,  2021[2022-08-15].  https://www.ndss-
+symposium.org/wp-content/uploads/ndss2021_5C-1_23166_paper.pdf
+［51］
+ Liang Jinwen, Qin Zheng, Xiao Sheng, et al. Efficient and secure
+decision  tree  classification  for  cloud-assisted  online  diagnosis
+services[J].  IEEE  Transactions  on  Dependable  and  Secure
+Computing, 2021, 18（4）: 1632−1644
+［52］
+ Wang  Chen,  Wang  Andi,  Xu  Jian,  et  al.  Outsourced  privacy-
+preserving decision tree classification service over encrypted data[J].
+Journal of Information Security and Applications, 2020, 53: 1−13
+［53］
+ Liu Liu, Su Jinshu, Zhao Baokang, et al. Towards an efficient privacy-
+preserving decision tree evaluation service in the Internet of things[J].
+Symmetry, 2020, 12（1）: 1−16
+［54］
+ Liu Liu, Chen Rongmao, Liu Ximeng, et al. Towards practical privacy-
+preserving decision tree training and evaluation in the cloud[J]. IEEE
+Transactions  on  Information  Forensics  and  Security,  2020,  15:
+2914−2929
+［55］
+ Aloufi A, Hu Peizhao, Wong H W H, et al. Blindfolded evaluation of
+random  forests  with  multi-key  homomorphic  encryption[J].  IEEE
+Transactions  on  Dependable  and  Secure  Computing,  2021,  18（4）:
+1821−1835
+［56］
+ Wang  Qinfan,  Cui  Shujie,  Zhou  Lei,  et  al.  EnclaveTree:  Privacy-
+preserving data stream training and inference using TEE[C]//Proc of
+the 17th ACM Asia Conf on Computer and Communications Security.
+New York: ACM, 2022: 741−755
+［57］
+ Bai Jianli, Song Xiangfu, Cui Shujie, et al. Scalable private decision
+tree evaluation with sublinear communication[C]//Proc of the 17th
+ACM Asia Conf on Computer and Communications Security. New
+York: ACM, 2022: 843−857
+［58］
+ Jain A K, Mao Jianchang, Mohiuddin K M. Artificial neural networks:
+A tutorial[J]. Computer, 1996, 29（3）: 31−44
+［59］
+ Zhang Chuan, Zhu Liehuang, Xu Chang, et al. PPDP: An efficient and
+privacy-preserving  disease  prediction  scheme  in  cloud-based  e-
+Healthcare system[J]. Future Generation Computer Systems, 2018,
+79: 16−25
+［60］
+ Zhang  Xiaoyu,  Chen  Xiaofeng,  Wang  Jianfeng,  et  al.  Verifiable
+privacy-preserving single-layer perceptron training scheme in cloud
+computing[J]. Soft Computing, 2018, 22（23）: 7719−7732
+［61］
+ Ma Xindi, Ma Jianfeng, Li Hui, et al. PDLM: Privacy-preserving deep
+learning model on cloud with multiple keys[J]. IEEE Transactions on
+Services Computing, 2018, 14（4）: 1251−1263
+［62］
+ Liu Yang, Ma Zhuo, Liu Ximeng, et al. Privacy-preserving object
+detection  for  medical  images  with  faster  R-CNN[J].  IEEE
+Transactions on Information Forensics and Security, 2019, 17: 69−84
+［63］
+ Osia S A, Shamsabadi A S, Sajadmanesh S, et al. A hybrid deep
+learning architecture for privacy-preserving mobile analytics[J]. IEEE
+Internet of Things Journal, 2020, 7（5）: 4505−4518
+［64］
+ Wagh  S,  Gupta  D,  Chandran  N.  SecureNN:  3-Party  secure
+computation  for  neural  network  training[C]//Proc  of  Privacy
+Enhancing Technologies Symp. Berlin: Springer, 2019: 26−49
+［65］
+ Melissourgos  D,  Gao  Hanzhi,  Ma  Chaoyi,  et  al.  On  outsourcing
+artificial neural network learning of privacy-sensitive medical data to
+the  cloud[C]//Prof  of  the  33rd  Int  Conf  on  Tools  with  Artificial
+Intelligence. Piscataway, NJ: IEEE, 2021: 381−385
+［66］
+ Shamsabadi A S, Gascón A, Haddadi H, et al. PrivEdge: From local to
+distributed private training and prediction[J]. IEEE Transactions on
+Information Forensics and Security, 2020, 15: 3819−3831
+［67］
+ Liu Xiaoning, Zheng Yifeng, Yuan Xingliang, et al. MediSC: Towards
+secure  and  lightweight  deep  learning  as  a  medical  diagnostic
+service[C]//Prof  of  the  26th  European  Symp  on  Research  in
+Computer Security. Berlin: Springer, 2021: 519−541
+［68］
+ Huang Kai, Liu Ximeng, Fu Shaojing, et al. A lightweight privacy-
+preserving CNN feature extraction framework for mobile sensing[J].
+IEEE  Transactions  on  Dependable  and  Secure  Computing,  2021,
+18（3）: 1441−1455
+［69］
+ Zheng Yifeng, Duan Huayi, Tang Xiaoting, et al. Denoising in the
+dark:  Privacy-preserving  deep  neural  network-based  image
+denoising[J].  IEEE  Transactions  on  Dependable  and  Secure
+Computing, 2021, 18（3）: 1261−1275
+［70］
+ Juvekar C, Vaikuntanathan V, Chandrakasan A. GAZELLE: A low
+latency framework for secure neural network inference[C]//Proc of
+the  28th  USENIX  Security  Symp.  Berkeley,  CA:  USENIX
+Association, 2018: 1651−1669
+［71］
+ Mishra P, Lehmkuhl R, Srinivasan A, et al. Delphi: A cryptographic
+inference service for neural networks[C]//Proc of the 29th USENIX
+Security  Symp.  Berkeley,  CA:  USENIX  Association,  2020:
+2505−2522
+［72］
+ Zhang  Qiao,  Xin  Chunsheng,  Wu  Hongyi.  GALA:  Greedy
+computation  for  linear  algebra  in  privacy-preserved  neural
+networks[C/OL]//Proc of the 28th Symp on Network and Distributed
+System Security. Piscataway, NJ: IEEE, 2021 [2022-08-15]. https://
+www.ndss-symposium.org/wp-content/uploads/ndss2021_5C-
+3_24351_paper.pdf
+［73］
+ Lehmkuhl R, Mishra P, Srinivasan A, et al. Muse: Secure inference
+resilient to malicious clients[C]//Proc of the 30th USENIX Security
+Symp. Berkeley, CA: USENIX Association, 2021: 2201−2218
+［74］
+ Riazi M S, Weinert C, Tkachenko O, et al. Chameleon: A hybrid
+secure  computation  framework  for  machine  learning
+applications[C]//Proc of the 13th ACM Asia Conf on Computer and
+Communications Security. New York: ACM, 2018: 707−721
+［75］
+ Riazi  M  S,  Samragh  M,  Chen  Hao,  et  al.  XNOR:  XNOR-based
+oblivious  deep  neural  network  inference[C]//Proc  of  the  28th
+USENIX Security Symp. Berkeley, CA: USENIX Association, 2019:
+1501−1518
+［76］
+陈珍珠等：面向机器学习的安全外包计算研究进展 1465
+
+[Page 17]
+Rathee D, Rathee M, Kumar N, et al. CrypTFlow2: Practical 2-party
+secure inference[C]//Proc of ACM SIGSAC Conf on Computer and
+Communications Security. New York: ACM, 2020: 325−342
+［77］
+ Agrawal N, Shahin S A, Kusner M J, et al. QUOTIENT: Two-party
+secure  neural  network  training  and  prediction[C]//Proc  of  ACM
+SIGSAC  Conf  on  Computer  and  Communications  Security.  New
+York: ACM, 2019: 1231−1247
+［78］
+ Liu Xiaoning, Wu Bang, Yuan Xingliang, et al. Leia: A lightweight
+cryptographic neural network inference system at the edge[J]. IEEE
+Transactions  on  Information  Forensics  and  Security,  2021,  17:
+237−252
+［79］
+ Liu  Xiaoning,  Zheng  Yifeng,  Yuan  Xingliang,  et  al.  Securely
+outsourcing neural network Inference to the cloud with lightweight
+techniques[J/OL].  IEEE  Transactions  on  Dependable  and  Secure
+Computing, 2022[2022-10-25]. https://ieeexplore.ieee.org/document/
+9674792
+［80］
+ Chaudhari H, Rachuri R, Suresh A. Trident: Efficient 4PC framework
+for  privacy  preserving  machine  learning[C/OL]//Proc  of  the  27th
+Symp  on  Network  and  Distributed  System  Security.  Piscataway,
+NJ: IEEE, 2020[2022-08-15]. https://www.ndss-symposium.org/wp-
+content/uploads/2020/02/23005-paper.pdf
+［81］
+ Mohassel  P,  Rindal  P.  ABY3:  A  mixed  protocol  framework  for
+machine learning[C]//Proc of ACM SIGSAC Conf on Computer and
+Communications Security. New York: ACM, 2018: 35−52
+［82］
+ Koti N, Pancholi M, Patra A, et al. SWIFT: Super-fast and robust
+privacy-preserving machine learning[C]//Proc of the 30th USENIX
+Security  Symp.  Berkeley,  CA:  USENIX  Association,  2021:
+2651−2668
+［83］
+ Koti N, Patra A, Rachuri R, et al. Tetrad: Actively secure 4PC for
+secure  training  and  inference[C/OL]//Proc  of  the  29th  Symp  on
+Network  and  Distributed  System  Security.  Piscataway,  NJ:  IEEE,
+2022[2022-08-15].  https://www.ndss-symposium.org/wp-content/up
+loads/2022−120-paper.pdf
+［84］
+ Liu Yingqi, Ma Shiqing, Aafer Y, et al. Trojaning attack on neural
+networks[C/OL]//Proc of the 25th Symp on Network and Distributed
+System Security. Piscataway, NJ: IEEE, 2018[2022-08-15]. https://
+www.ndss-symposium.org/wp-content/uploads/2018/02/ndss
+2018_03A-5_Liu_paper.pdf
+［85］
+ 
+ 
+Chen Zhenzhu, born in 1993. PhD candidate. Her 
+main  research  interest  includes  cloud  computing
+security and machine learning security.
+陈珍珠 , 1993年生. 博士研究生 . 主要研究方 
+向为云计算安全与机器学习安全 .
+ 
+ 
+Zhou Chunyi, born in 1995. PhD candidate. His 
+main research interest includes machine learning 
+security and privacy preserving.
+周纯毅 , 1995年生. 博士研究生 . 主要研究方 
+向为机器学习安全与隐私保护 .
+ 
+ 
+Su Mang, born in 1987. PhD, associate professor. 
+Her main research interests include secure access 
+control and right management.
+苏　铓, 1987年生. 博士，副教授 . 主要研究方 
+向为安全访问控制与权限管理 .
+ 
+ 
+Gao Yansong,  born  in  1986.  PhD,  associate
+professor.  His  current  research  interests  include
+hardware  security,  AI  security  and  privacy,  and
+system security.
+高艳松, 1986年生. 博士，副教授 . 主要研究方 
+向为硬件安全、人工智能安全和隐私、系统 
+安全.
+ 
+ 
+Fu Anmin,  born  in  1981.  PhD,  professor,  PhD
+supervisor.  Senior  member  of  CCF.  His  main
+research interests include cryptography and privacy
+preserving.
+付安民 , 1981年生 . 博士，教授，博士生导师 .
+CCF高级会员 . 主要研究方向为密码学以及 
+隐私保护 .
+1466 计算机研究与发展　 2023，60 （7）

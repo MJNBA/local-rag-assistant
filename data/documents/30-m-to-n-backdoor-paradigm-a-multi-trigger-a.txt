@@ -1,0 +1,1658 @@
+[Page 1]
+M -to-N Backdoor Paradigm : A M ulti-Trigger and M ulti-Target
+Attack to Deep Learning M odels
+Author
+H ou, L, H ua, Z, Li, Y, Zheng, Y, Zhang, LY
+Published
+2024
+Journal Title
+IEEE Transactions on C ircuits and System s for Video Technology
+Version
+Accepted M anuscript (AM )
+DOI
+10.1109/TCSVT.2024.3417410
+R ights statem ent
+This w ork is covered by copyright. You m ust assum e that re-use is lim ited to personal use and
+that perm ission from the copyright ow ner m ust be obtained for all other uses. If the docum ent
+is available under a specified licence, refer to the licence for details of perm itted re-use. If you
+believe that this w ork infringes copyright please m ake a copyright takedow n request using the
+form at https://w w w .griffith.edu.au/copyright-m atters.
+D ow nloaded from
+https://hdl.handle.net/10072/431955
+G riffith Research O nline
+https://research-repository.griffith.edu.au
+
+[Page 2]
+M-to-N Backdoor Paradigm: A Multi-Trigger and
+Multi-Target Attack to Deep Learning Models
+Linshan Hou, Zhongyun Hua, Yuhong Li, Yifeng Zheng, and Leo Yu Zhang
+Abstract—Deep neural networks (DNNs) are vulnerable to
+backdoor attacks, where a backdoored model behaves normally
+with clean inputs but exhibits attacker-specified behaviors upon
+the inputs containing triggers. Most previous backdoor attacks
+mainly focus on either the all-to-one or all-to-all paradigm,
+allowing attackers to manipulate an input to attack a single target
+class. Besides, the two paradigms rely on a single trigger for
+backdoor activation, rendering attacks ineffective if the trigger
+is destroyed. In light of the above, we propose a new M-to-N
+attack paradigm that allows an attacker to manipulate any input
+to attack N target classes, and each backdoor of the N target
+classes can be activated by any one of its M triggers. Our attack
+selects M clean images from each target class as triggers and
+leverages our proposed poisoned image generation framework to
+inject the triggers into clean images invisibly. By using triggers
+with the same distribution as clean training images, the targeted
+DNN models can generalize to the triggers during training,
+thereby enhancing the effectiveness of our attack on multiple
+target classes. Extensive experimental results demonstrate that
+our new backdoor attack is highly effective in attacking multiple
+target classes and robust against pre-processing operations and
+existing defenses.
+Index Terms—Backdoor attack, deep neural networks, poison-
+ing attack, trojan attack, clean features, deep neural networks.
+I. I NTRODUCTION
+D
+EEP neural networks (DNNs) have been widely applied
+to many areas [1]. Nowadays, users tend to develop
+deeper and larger neural networks to achieve state-of-the-art
+performance across different tasks. However, training such a
+DNN model generally requires many labeled samples and high
+computation costs, making it difficult for many users to train
+their models independently. Thus, users often use third-party
+datasets to train their models, outsource the training process
+This work was supported in part by the National Natural Science
+Foundation of China under Grants 62071142, by the Guangdong Basic
+and Applied Basic Research Foundation under Grants 2024A1515012299
+and 2023A1515010714, by the Guangdong Provincial Key Laboratory of
+Novel Security Intelligence Technologies under Grant 2022B1212010005,
+and by the Shenzhen Science and Technology Program under Grant
+ZDSYS20210623091809029. (Corresponding author: Zhongyun Hua).
+Linshan Hou and Yifeng Zheng are with the School of Computer Sci-
+ence and Technology, Harbin Institute of Technology, Shenzhen, Guangdong
+518055, China (e-mail: lizzieandland@gmail.com; yifeng.zheng@hit.edu.cn).
+Zhongyun Hua is with the School of Computer Science and Tech-
+nology, Harbin Institute of Technology, Shenzhen, Guangdong 518055,
+China, and also with the Guangdong Provincial Key Laboratory of Novel
+Security Intelligence Technologies, Shenzhen, Guangdong 518055, China.
+(huazyum@gmail.com).
+Yuhong Li is with the Xiaohongshu Technology Co., Ltd., Shanghai, China
+(E-mail: liyuhong1@xiaohongshu.com).
+Leo Yu Zhang is with the School of Information and Communication
+Technology, Griffith University, Southport, Gold Coast, QLD 4215, Australia
+(e-mail: leo.zhang@griffith.edu.au).
+to third-party service (e.g., Amazon SageMaker), or directly
+employ commercial APIs for their tasks. These practices
+provide attackers with opportunities to embed some hidden
+functionalities in DNN models [2]–[8]. Among these hidden
+functionalities, the backdoor attack is a serious threat to DNN
+models [6], [7]. In a backdoor attack, the attacker aims to
+inject a specific neuron activation pattern into a DNN model to
+manipulate its behaviors maliciously. The backdoored model
+behaves normally with clean inputs; however, it outputs the
+attacker-specified result(s) with the attacker-crafted poisoned
+inputs.
+The first backdoor attack BadNets [6] was proposed in
+2017. It poisons a training dataset by patching a white square
+trigger onto a small portion of clean images to generate
+poisoned images and replacing the labels of the poisoned
+images with a pre-defined target-class label. Models trained on
+the poisoned training dataset will be injected with a backdoor.
+Previous studies have developed backdoor attacks in various
+trigger forms, such as blended triggers [9], [10], style-transfer-
+based triggers [11], dynamic and invisible triggers [12]–[19],
+physical triggers [20]–[22], and asymmetric triggers [23].
+Most previous backdoor attacks focus on manipulating all the
+inputs with triggers to attack only a single target class [20],
+[21], or manipulating inputs from a source class i with triggers
+to attack the target class i+ 1(inputs belonging to one source
+class can only be manipulated to attack a single target class,
+typically the subsequent class) [6], [14]. Consequently, in these
+backdoor attacks, a single input can only be used to attack
+one target class, and it is not possible to attack multiple target
+classes simultaneously.
+However, in some practical scenarios, an attacker would like
+to attack multiple target classes simultaneously. For example,
+in a company using a face recognition-based door control
+system, each manager may have an individual office. If an
+attacker wants to enter multiple offices to steal some secret
+documents, he/she needs to attack all the face classes related
+to these managers’ offices. Therefore, the attacker should have
+the ability to manipulate his/her face to generate different poi-
+soned inputs to attack multiple target classes simultaneously.
+Traditional backdoor attacks cannot handle this situation, as
+an attacker can manipulate an input to attack only a single
+target class. Besides, these backdoor attacks are activated by a
+single trigger, and the attacks are ineffective if the sole trigger
+is destroyed by defenders.
+In light of the above, we propose a new M-to-N attack
+paradigm for realizing multi-target and multi-trigger backdoor
+attacks, allowing an attacker to manipulate a single input to
+generate different poisoned inputs for attacking multiple target
+This article has been accepted for publication in IEEE Transactions on Circuits and Systems for Video Technology. This is the author's version which has not been fully edited and 
+content may change prior to final publication. Citation information: DOI 10.1109/TCSVT.2024.3417410
+© 2024 IEEE. Personal use is permitted, but republication/redistribution requires IEEE permission.
+See https://www.ieee.org/publications/rights/index.html for more information.
+
+[Page 3]
+2
+Clean Image
+"Stop"
+"Stop"
+"Keep Right"
+"No Entry"
+"Speed Limit"
+"Straight Ahead"
+Clean Model
+Backdoor
+Model
+Multi-Trigger
+Multi-Target
+Poisoning
+Poisoned Images
+Fig. 1. An example of our M-to-N backdoor attack about traffic sign
+classification. An input sign “Stop” can be misclassified as the target classes
+“No Entry”, “Speed Limit”, “Keep Right”, and “Straight Ahead” when
+poisoning the sign with a trigger that corresponds to the target class. Note
+that the backdoor of each target class can be activated by any one of its M
+triggers.
+classes simultaneously. To increase the difficulty of defense,
+the paradigm employs multiple triggers for each target class,
+and the backdoor of each target class can be activated by any
+one of the triggers individually. A defender can only mitigate
+the attack by destroying all of the triggers. Table I compares
+the properties of our attack with those of existing state-of-
+the-art backdoor attacks. Specifically, our attack first selects
+M clean images belonging to an attacked target class as the
+triggers of the target and then constructs a poisoned image
+generation framework to inject the triggers into some other
+clean images. By using triggers with the same distribution
+as the clean training images, the targeted DNN models can
+generalize to the triggers during the training process, thereby
+enhancing the effectiveness of our attack when simultaneously
+attacking multiple target classes. Fig. 1 illustrates our M-to-
+N attack targeting four different labels in traffic sign clas-
+sification. In this attack, a clean image is used to generate
+multiple poisoned images, each embedded with a trigger that
+aligns with a specific target class, such as “Speed Limit”. As a
+result, each poisoned image can be misclassified as one of the
+targeted classes, depending on the specific trigger presented in
+the image. Our main contributions are summarized as follows:
+• We propose a new M-to-N backdoor paradigm, which,
+to our best knowledge, is the first multi-target and multi-
+trigger attack. This paradigm enables an attacker to ma-
+nipulate any clean image to generate different poisoned
+images for attacking multiple target classes simultane-
+ously. The backdoor of each target class can be activated
+by any of multiple triggers, adding complexity to the
+detection and mitigation of the attack.
+• We develop a new strategy for generating poisoned im-
+ages by using clean images from each of the target classes
+as our triggers and embedding them in other clean images
+in an invisible manner. This strategy properly embeds
+trigger images in clean images, enabling attackers to
+launch an effective multi-target and multi-trigger attack
+by poisoning the training dataset with the trigger images
+from multiple target classes.
+• Extensive experimental results demonstrate that our M-
+to-N attack is highly effective in simultaneously attacking
+multiple target classes when poisoning only a small
+portion of the training dataset (e.g. 2%), and it exhibits
+high robustness against pre-processing operations and has
+high ability to resist existing defenses.
+The rest of this paper is organized as follows. Section II
+reviews existing backdoor attacks and backdoor defenses.
+Section III presents our threat model and problem formulation.
+Section IV introduces our M-to-N backdoor attack in detail.
+Section V shows the experimental results, Section VI validates
+the ability of our attack to circumvent existing defenses,
+and Section VII discusses the proposed attack. Section VIII
+concludes this paper.
+II. R ELATED WORK
+A. Backdoor Attacks
+Most backdoor attacks inject a backdoor into a DNN model
+by poisoning a small part of the training dataset with pre-
+defined triggers. Based on whether the labels of the poisoned
+images are changed or not, most poison-based backdoor at-
+tacks can be classified into two types: dirty-label backdoor
+attacks and clean-label backdoor attacks.
+1) Single-target Backdoor Attacks: The majority of pre-
+vious backdoor attacks focus on manipulating all the inputs
+with triggers to attack only a single target class [20], [21],
+or manipulating inputs from a source class i with triggers
+to attack the target class i + 1 (inputs belonging to one
+source class can only be manipulated to attack a single target
+class, typically the subsequent class) [6], [14]. As a result,
+the contamination of a specific sample can only attack a
+designated target class. For instance, Gu et al. [6] proposed
+the first backdoor attack, which poisons a small part of the
+training dataset using a pre-defined trigger (e.g., a white
+square). Apart from the white square in BadNets [6], triggers
+are designed to be more complex patterns, such as dynamic
+and invisible patterns [12], [13], [16], [17], [29]–[31], physical
+RGB filters [20] and asymmetric triggers [23], in order to
+evade existing defenses. All the poisoned images in the above
+attacks share the same trigger and a single target class to
+achieve a high ASR.
+2) Other Backdoor Attacks: Different from these single-
+target attacks, more complex paradigms like untargeted and
+multi-target backdoor attacks offer varied functionalities.
+Li et al. [32] and Xue et al. [33] explored the untargeted
+backdoor attack, which involves altering the labels of poisoned
+images to random labels, resulting in poisoned models mis-
+classifying poisoned images into arbitrary categories. While
+this paradigm does not allow for precise classification into an
+attacker-specified target class, it finds utility in applications
+like copyright protection of datasets [34]–[36].
+In the realm of multi-target attacks, the One-to-N attack [24]
+and Marksman [37] methods are noteworthy. The One-to-
+N uses different levels of pixel modification inside a small
+square at the bottom right corner of the clean images as the
+triggers. The triggers are visible and can be easily detected
+This article has been accepted for publication in IEEE Transactions on Circuits and Systems for Video Technology. This is the author's version which has not been fully edited and 
+content may change prior to final publication. Citation information: DOI 10.1109/TCSVT.2024.3417410
+© 2024 IEEE. Personal use is permitted, but republication/redistribution requires IEEE permission.
+See https://www.ieee.org/publications/rights/index.html for more information.
+
+[Page 4]
+3
+TABLE I
+PROPERTIES OF DIFFERENT BACKDOOR ATTACKS .
+Backdoor Attacks Input-Aware
+[12]
+WaNet
+[14]
+One-to-N
+[24] Ours
+Characteristic
+of Trigger
+Invisible × ✓ × ✓
+Dynamic ✓ ✓ × ✓
+Clean Features1 × × × ✓
+Resistance
+to defence
+Fine-Pruning [25] ✓ ✓ ✓ ✓
+Neural Cleanse [26] ✓ ✓ ✓ ✓
+STRIP [27] ✓ ✓ ✓ ✓
+SentiNet [28] ✓ ✓ × ✓
+Robustness to
+Pre-processing2
+Flippling Strong Strong Strong Strong
+Rotation Strong Weak Strong Strong
+Shrinking&Padding Strong Strong Weak Strong
+Cropping&Resizing Strong Strong Strong Strong
+Gaussian Noise Blurring Strong Weak Strong Strong
+Multiple Targets3 × × ✓ ✓
+Multiple Triggers4 × × × ✓
+1 “Clean Features” means that the features of the triggers are from the training dataset.
+2 A backdoor attack is considered to have strong robustness to a pre-processing operation if the attack success
+rate (ASR) is larger than 50% on the CIFAR-10 dataset.
+3 “Multiple Targets” enables attackers to manipulate a single input to generate various poisoned inputs targeting
+different target classes.
+4 “Multiple Triggers” in our attack denotes that each trigger can independently activate its corresponding
+backdoor. This differs from the N-to-One attack in [24], where the backdoor is activated when all discrete
+triggers are simultaneously satisfied.
+by manual detection. Due to the simplicity of the trigger
+settings, the One-to-N attack exhibits lower ASRs on various
+datasets, particularly when the poisoned inputs undergo some
+common pre-processing operations. The Marksman method
+typically necessitates meticulous control over the training
+process, involving the simultaneous training of the original
+task model and optimizing trigger perturbations. Consequently,
+it exhibits certain limitations in terms of transferability across
+different model architectures. Besides, the Marksman method
+employs a single trigger for a target. In contrast, our attack
+does not require control over the training process, enabling
+the simultaneous use of multiple triggers to attack the same
+target category. Moreover, it achieves close to a 100% attack
+success rate across different model architectures.
+B. Backdoor Defenses
+Since backdoor attacks present a serious security risk to
+DNN models, many backdoor defenses have been developed
+to detect and mitigate backdoor attacks. They can be roughly
+classified as model-based defences [25], [26], [38]–[40] and
+input-based defenses [27], [28], [41]–[43].
+1) Model-Based Defences: Model-based defenses aim
+to detect and mitigate backdoors in a suspicious model.
+Liu et al.[25] and Wu et al.[44] proposed to use fine-pruning-
+based strategies to remove the trigger-related neurons from the
+suspicious models. In [25], malicious neurons are identified as
+dormant neurons with clean inputs, while in [44], malicious
+neurons are identified as neurons sensitive to adversarial per-
+turbations. Knowledge distillation [40], [45] and meta-learning
+techniques [46] were also used to detect backdoors. The above
+backdoor defenses detect and mitigate possible attacks without
+knowing the triggers. In contrast, the authors in [26], [39]
+proposed to reverse-engineer the trigger of the target-class
+label and then eliminate the hidden backdoor by unlearning
+the relationship between the trigger and the target-class label.
+2) Input-Based Defenses: The input-based defenses aim to
+prevent backdoor attacks by recognizing the poisoned inputs
+during either the training or testing process. Tran et al. [42],
+[43] proposed to use the spectrum of the covariance to
+distinguish the poisoned images from the clean images. Sen-
+tiNet [28] uses the popular tool “saliency map” to locate the
+potential regions that may contain triggers. These defenses re-
+lied on full access to the model training process. Additionally,
+differences in feature similarity [47] or learning rates between
+clean and poisoned samples are also used to filter malicious
+samples in the training set.
+Some other input-based defenses aim to detect the poisoned
+inputs during the testing process. Gao et al. [27] proposed an
+input-based defense called STRIP that can filter the poisoned
+inputs from the clean inputs. It was proposed based on the
+insight that the predictions of perturbed clean inputs are
+random, whereas the predictions of poisoned inputs are fixed.
+Li et al. [48], [49] filtered malicious testing samples by
+analyzing their prediction consistency during the modification
+of the inputs and models process. Only the inputs certified
+as clean inputs can be fed into the models, preventing the
+poisoned inputs from activating the backdoors.
+III. T HREAT MODEL AND PROBLEM FORMULATION
+A. Threat Model
+1) Attacker’s Goals: Our attack considers a realistic threat
+scenario for the image classification task. The attacker expects
+to attain the following goals:
+Effectiveness. The backdoor attack should achieve a high
+ASR, consistently predicting poisoned inputs as the target-
+class label(s) without degrading the performance on clean
+inputs, and should generalize across different DNN models.
+Invisibility. The triggers should be injected into clean images,
+making the poisoned images visually indistinguishable from
+their clean counterparts, thereby eluding manual detection.
+This article has been accepted for publication in IEEE Transactions on Circuits and Systems for Video Technology. This is the author's version which has not been fully edited and 
+content may change prior to final publication. Citation information: DOI 10.1109/TCSVT.2024.3417410
+© 2024 IEEE. Personal use is permitted, but republication/redistribution requires IEEE permission.
+See https://www.ieee.org/publications/rights/index.html for more information.
+
+[Page 5]
+4
+TABLE II
+THE IMPORTANT NOTATIONS USED IN THIS PAPER .
+Notations Descriptions
+D The clean dataset and D = Dtrain ∪ Dtest.
+L The collection of attacker-specified target-class labels.
+T The collection of triggers.
+Db The collection of poisoned samples.
+Ds The collection of remaining clean samples in Dtrain.
+˜Dtrain The poisoned training dataset, ˜Dtrain = Db ∪ Ds.
+DL The clean samples of the target classes in the Dtrain.
+H The trigger embedding network that embeds a trigger into
+a clean image.
+R The recovery network that extracts the trigger features from
+a poisoned image.
+D The discriminator that identifies whether an input is a clean
+image or apoisoned image.
+(xi, yi) The i-th clean sample.
+fθ(·) The clean model with parameters θ.
+f˜θ(·) The backdoored model with parameters ˆθ.
+lk The label of the k-th target class in L.
+t(k)
+j The j-th trigger of the target class lk.
+ˆt(k)
+j The grayscale version of trigger t(k)
+j .
+(˜xi, ˜yi) The poisoned sample generated from (xi, yi).
+G(xi, t(k)
+j ) The poisoned image generation function.
+ρ The poisoning ratio, i.e., ρ = |Db|
+| ˜Dtrain| .
+Multiple targets. The attack can simultaneously target mul-
+tiple classes, causing the backdoored model to misclassify
+inputs into any of these specified target classes.
+Multiple triggers. The backdoor of each target class can be
+formulated by multiple triggers, and any one of the triggers
+can activate the backdoor. A defender can only mitigate the
+attack by destroying all of the triggers.
+2) Attacker’s Capabilities:We assume that attackers do not
+know the models’ specific configurations, such as network
+structure, loss function, and optimizer. However, attackers have
+full access to the training datasets, a common assumption in
+backdoor attackers [6], [13], [24], [32].
+B. Problem Formalization
+We aim to poison a part of the training dataset by fusing
+triggers into some clean images so that the backdoors can be
+injected into the DNN models trained on the poisoned training
+dataset. Table II lists the important notations used in this paper.
+Suppose that a dataset D = {(xi, yi)|i = 1,··· , N(D)} has
+N(D) i.i.d. clean samples and is comprised of the training
+dataset Dtrain and the testing dataset Dtest. The i-th clean sam-
+ple comprises the clean image xi ∈ X = {0, ...,255}c×w×h
+and its ground truth label yi ∈ Y = {1, ..., C}. A poisoned
+image ˜xi can be generated from the clean image xi using a
+poisoned image generation function. Thus, a poisoned sample
+(˜xi, ˜yi) can be generated by mapping the poisoned image ˜xi
+to the target-class label ˜yi. Attackers can obtain a poisoned
+training dataset ˜Dtrain by using the poisoned samples to
+replace the corresponding clean samples in Dtrain, namely
+˜Dtrain = Db ∪ Ds, where Db is the set of poisoned samples
+and Ds is the set of remaining clean samples in Dtrain. The
+ρ = |Db|/| ˜Dtrain| is the poisoning ratio within the poisoned
+training dataset.
+Prior backdoor attacks can threaten only one target class,
+and the backdoor can be activated by a fixed trigger. OurM-to-
+N backdoor attack can attack N target classes simultaneously,
+and the backdoor of each target class can be activated by any
+one of M triggers. We assume that the labels of N target
+class to be attacked are L = {lk|lk ∈ Y , k = 1,··· , N}.
+Since each target class has M triggers, we present the M ×N
+triggers as T = {t(k)
+j |k = 1,··· , N; j = 1,··· , M}, where
+t(k)
+1 , t(k)
+2 , ··· , t(k)
+M are the M triggers of the k-th target class,
+and they are randomly selected from the target-class images
+in Dtrain.
+A poisoned sample for the k-th target class is generated as
+follows. (1) Select a trigger t(k)
+j from the M triggers of the k-
+th target class and generate a poisoned image ˜xi by embedding
+t(k)
+j in a clean image xi that does not correspond to the N
+target classes, namely xi ∈ Dtrain\DL. The poisoned image
+generation can be presented as ˜xi = G(xi, t(k)
+j ). (2) Mark
+the poisoned image ˜xi as the target-class label ˜yi and obtain
+a poisoned sample (˜xi, ˜yi) for the k-th target class lk. Since
+there are M triggers t(k)
+1 , t(k)
+2 , ··· , t(k)
+M corresponding to the
+target-class label lk, we can generate the poisoned samples
+to attack the k-th target class by uniformly using these M
+triggers. Similarly, the poisoned samples for all the N attacked
+target classes can be generated. All the poisoned samples form
+the poisoned samples set Db.
+The behavior of the backdoored model fˆθ(·) can be formu-
+lated as:
+fˆθ(x) =fθ(x) =y ∧ fθ(˜x) =y ∧ fˆθ(˜x) = ˜y, (1)
+where fθ(·) is the clean model, (x, y) ∈ Ds is a benign sample
+and (˜x, ˜y) ∈ Db is a poisoned sample. For each clean image
+x, both the clean model fθ(·) and backdoored model fˆθ(·) can
+output the true label y. For the poisoned image ˜xi, the clean
+model fθ(·) outputs the real label y; however, the backdoored
+model fˆθ outputs the target-class label ˜yi, which exhibits the
+attacker’s expected behaviors.
+IV. O UR METHOD
+In this section, we introduce our M-to-N backdoor attack
+in detail. We assume that an attacker would like to inject
+backdoors for N target classes. For each target class, the
+attacker first selects M target-class clean images as the M
+triggers of the target class and then develops a poisoned
+image generation framework by using all the M × N triggers
+to poison a part of the training dataset equally. A DNN
+model will be injected backdoors when it is trained on the
+poisoned training dataset. The backdoored model can output
+any attacker’s expected target-class label when the input is
+poisoned by a corresponding trigger.
+A. Trigger Selection
+We randomly select M clean images corresponding to each
+target class in the training dataset and use their grayscale
+versions as the M triggers, which can achieve the following
+advantages.
+• The triggers have the same distribution as the clean
+images in the training dataset, enabling the DNN models
+This article has been accepted for publication in IEEE Transactions on Circuits and Systems for Video Technology. This is the author's version which has not been fully edited and 
+content may change prior to final publication. Citation information: DOI 10.1109/TCSVT.2024.3417410
+© 2024 IEEE. Personal use is permitted, but republication/redistribution requires IEEE permission.
+See https://www.ieee.org/publications/rights/index.html for more information.
+
+[Page 6]
+5
+Poisoned
+Image 
+Poisoned Image Generation
+Clean Images
+Select 
+Uniformly
+Select One
+Trigger
+Randomly
+Select One
+Concat
+Feature Loss
+Trigger Embedding
+Network 
+Visual Consistency Loss 
+Clean
+Image
+Adversarial 
+Loss
+Trigger Set
+ 
+C
+Training Dataset
+Target 1
+ Target 2
+Target 
+ Target 
+Poisoned Image 
+Clean Image
+Trigger
+Recovered 
+Trigger
+Recovered 
+Trigger
+ Real
+ 
+Blank Image
+ Content 
+Extracting
+Loss
+ Recovery 
+Network
+Discriminator
+Fig. 2. The schematic diagram of our poisoned image generation framework.
+to generalize to these triggers as the training progresses,
+thereby ensuring the effectiveness of our attack across
+multiple target classes.
+• The triggers are comprised of clean features and cannot
+bring extra features that are nonexistent in the training
+dataset. Thus, the backdoored models are difficult to be
+detected by existing defenses such as [26], according to
+the discussions in [50].
+Converting trigger images into grayscale format can sim-
+plify the input space and reduce the computational complexity
+during poisoned image generation, as an RGB color image has
+three channels while a grayscale image has only one. Addition-
+ally, the conversion operation can prevent DNN models from
+being influenced by color information, making the attack more
+effective in multi-target and multi-trigger scenarios.
+B. Poisoned Image Generation Framework
+We design a poisoned image generation framework to
+embed our triggers in other clean images. Its structure is shown
+in Fig. 2, which is developed according to the DNN-based
+watermarking in [51], [52]. As can be seen, the generation
+framework comprises three networks: trigger embedding net-
+work H, recovery network R, and discriminator D. H is an
+encoder-decoder network that embeds a trigger into a clean
+image, and the encoded result is directly used as our poisoned
+image. To ensure embedding quality, the poisoned image is
+then separately sent into R and D. We assume that a trigger
+is successfully injected into a poisoned image if it can be
+extracted from the poisoned image. Thus, we use R to extract
+the trigger features from the poisoned image. D is used to
+identify whether an input is a clean image or a poisoned image,
+and we use it to assist H in generating high-quality poisoned
+images that are indistinguishable from clean images.
+We train the generation framework on the training dataset
+Dtrain. Specifically, we first randomly select a trigger t(k)
+j from
+the trigger set T and a clean image xi from the training
+dataset Dtrain as the inputs of the generation framework. We
+then concatenate the clean image xi with the grayscale version
+ˆt(k)
+j of the trigger along the channel dimension and feed the
+composite image into the trigger embedding network H. The
+output of H is a poisoned image ˜xi and assigned with the
+target-class label lk, i.e.,
+˜xi = H([xi; ˆt(k)
+j ]), ˜yi = lk, (2)
+where xi ∈ Dtrain, and lk ∈ L.
+1) Network Structures: We use UNet [53] as the network
+structure of H because it performs well in situations where
+the inputs and outputs share some common properties. We
+modify the stride of each convolution layer from 2 to 1 to
+apply to images of small size (e.g., 32 × 32). Besides, we
+use the widely-used CEILNet [54] and PatchGAN [55] as the
+network structures of R and D, respectively.
+2) Loss Functions: The overall loss function of the poi-
+soned image generation framework comprises the losses LH,
+LR and LD of the above three networks, namely
+L = λHLH + λRLR + λDLD, (3)
+where λH, λR, and λD are the hyper-parameters to balance
+the three loss terms.
+Embedding Loss LH. The embedding Loss LH comprises
+the visual consistency part LV and feature part LF , i.e.,
+LH = λ(1)
+H LV + λ(2)
+H LF , (4)
+where λ(1)
+H and λ(2)
+H are the hyper-parameters.
+The visual consistency loss evaluates the differences be-
+tween poisoned and clean images. It is used to help the trigger
+embedding network H to generate poisoned images that are
+indistinguishable from the related clean images. We evaluate
+LV by calculating the pixel distance between the poisoned
+image ˜xi and the clean image xi, namely
+LV = E
+xi∈Dtrain
+[||˜xi − xi||2]. (5)
+Similar to prior DNN-based encoding works in [51], [56], we
+also calculate the pixel distance using L2 Norm.
+The feature loss evaluates the feature distance between the
+poisoned images and the triggers, ensuring that the poisoned
+images contain the semantics of triggers. We use a DNN-based
+feature extractor introduced in [57] to extract the features of
+the poisoned images and triggers, and LF is the difference
+between the two features, namely
+LF = E
+xi∈Dtrain
+1
+Nk
+[||Vk(˜xi) − Vk(t(k)
+j )||2], (6)
+This article has been accepted for publication in IEEE Transactions on Circuits and Systems for Video Technology. This is the author's version which has not been fully edited and 
+content may change prior to final publication. Citation information: DOI 10.1109/TCSVT.2024.3417410
+© 2024 IEEE. Personal use is permitted, but republication/redistribution requires IEEE permission.
+See https://www.ieee.org/publications/rights/index.html for more information.
+
+[Page 7]
+6
+Backdoor
+Model
+Training
+Users
+C
+Concat
+Poisoned Training Dataset
+ Original
+Labels
+Clean Samples 
+Poisoned Samples
+Backdoor Injection
+Trigger Embedding
+Network 
+Target
+Labels
+Training
+Dataset
+Trigger 
+ Set 
+Fig. 3. The process of our backdoor injection.
+where Vk(·) is the features extracted by the k-th layer of VGG
+model and Nk denotes the number of feature neurons.
+Extracting Loss LR. We use LR to guide the recovery
+network R to extract the trigger information from the poi-
+soned images. LR evaluates the pixel difference between the
+recovered hidden information R(˜xi) and the real information
+ˆt(k)
+j . To prevent the recovery network R from overfitting the
+poisoned images, we also input the clean image xi into R to
+evaluate the pixel difference between the R(xi) and the blank
+image δ. Then the extracting loss LR is formulated as
+LR = E
+xi∈Dtrain
+[||R(˜xi)−ˆt(k)
+j ||2]+ E
+xi∈Dtrain
+[||R(xi)−δ||2]. (7)
+Adversarial Loss LD. We use the discriminator D to de-
+termine whether an input is a clean or poisoned image. LD
+can assist H in embedding triggers properly such that D can
+not distinguish the poisoned images from real clean images in
+Dtrain. It is formulated as
+LD = E
+xi∈Dtrain
+[log(1 − D(˜xi))] + E
+xi∈Dtrain
+[log(D(xi))]. (8)
+Finally, Algorithm 1 presents the pseudo-code of the train-
+ing details of the three networks H, D, and R during the
+poisoned image generation process.
+C. Backdoor Injection
+Fig. 3 shows the backdoor injection process, which includes
+generating a poisoned training dataset and training the DNN
+model on the dataset. The attacker poisons a part of the
+training dataset Dtrain to obtain the poisoned training dataset
+˜Dtrain, and the backdoors can be secretly implanted into a
+DNN model trained normally on ˜Dtrain.
+When generating the poisoned training dataset, the attacker
+uses the well-trained trigger embedding network H to poison
+a part of the training dataset with the poisoning ratio ρ.
+Specifically, the attacker randomly selects ρ clean images
+from the dataset Dtrain\DL, and poisons each of the selected
+clean image using the following steps. (1) Select a trigger
+uniformly from the trigger set T and convert it into a grayscale
+image. (2) Concatenate the clean image with the grayscaled
+trigger. (3) Use the concatenated result as the input of H to
+generate a poisoned image. (4) A poisoned sample is obtained
+by marking the poisoned image as the target-class label that
+corresponds to the used trigger. After poisoning all the selected
+clean images, the attacker can get a poisoned training dataset
+˜Dtrain by replacing the original clean samples in Dtrain with
+Algorithm 1 The training process of H, R and D.
+Require: 1) The initial parameters: θH, θR and θD;
+2) The training dataset: Dtrain;
+3) The triggers set: T;
+4) The loss weights: λH, λR, λD, λ(1)
+H , λ(2)
+H ;
+5) The learning rates: lrH, lrR, lrD;
+6) The number of iterations: I;
+7) The blank image: δ.
+Ensure: The optimized parameters: θH, θR and θD;
+for i ← 1 to I do
+for each minibatch (x, y) ⊂ Dtrain do
+Sample a minibatch of triggers t from T;
+Generate poisoned images ˜x using Eq. (2);
+Compute LV (x, ˜x) using Eq. (5);
+Compute LF (˜x, t)using Eq. (6);
+Compute LR(˜x, ˆt, x, δ) using Eq. (7);
+Compute LD(x, ˜x) using Eq. (8);
+LH = λ(1)
+H LV + λ(2)
+H LF ;
+L = λHLH + λRLR + λDLD;
+θH ← θH − lrH∇θH L;
+θR ← θR − lrR∇θRLR;
+θD ← θD − lrD∇θD LD;
+end for
+end for
+the generated poisoned samples. Since a uniformly selected
+trigger is used to poison a clean image, the generated poisoned
+images contain the semantics of all the M × N triggers for
+the N attacker-specified target classes.
+Once the poisoned dataset ˜Dtrain is obtained, the backdoors
+can be implanted into a DNN model when a user trains the
+model on ˜Dtrain, and finally a backdoored model fˆθ is obtained
+as
+min
+θ E
+(x,y)∈ ˜Dtrain
+Lc(fˆθ(x), y), (9)
+where Lc is the loss function of the DNN model.
+V. E XPERIMENTAL RESULTS
+A. Implementation Settings
+We conduct backdoor attack experiments on MNIST using
+MNIST
+CNN model [14] and Mobilenetv2 [58], CIFAR-10
+and GTSRB datasets with PreActRes18 [59], Resnet18 [60]
+models, and a subset of ImageNet (ImageNet-10) using a pre-
+trained Resnet18 model with a fully connected layer. The top
+10 classes with the highest image count from ImageNet are
+selected.
+To evaluate the effectiveness of the attacks, we utilize three
+metrics: Attack Success Rate (ASR), Backdoored Model Ac-
+curacy (BA), and Clean Model Accuracy (CA), consistent with
+the settings in [12], [14], [24]. ASR assesses how effectively
+poisoned inputs are classified into target classes; BA measures
+the accuracy of a backdoored model on a clean testing dataset;
+and CA measures the accuracy of a clean model on a clean
+testing dataset, where a smaller difference between BA and
+CA indicates minimal impact on the model’s original task.
+This article has been accepted for publication in IEEE Transactions on Circuits and Systems for Video Technology. This is the author's version which has not been fully edited and 
+content may change prior to final publication. Citation information: DOI 10.1109/TCSVT.2024.3417410
+© 2024 IEEE. Personal use is permitted, but republication/redistribution requires IEEE permission.
+See https://www.ieee.org/publications/rights/index.html for more information.
+
+[Page 8]
+7
+TABLE III
+EXPERIMENTAL RESULTS (%) OF THE M-TO-N ATTACK ON MNIST, CIFAR-10, AND GTSRB DATASETS WITH DIFFERENT MODELS .
+Datasets (Models) MNIST (MNIST CNN) [14] CIFAR-10 (PreActRes18 [59]) GTSRB (PreActRes18 [59])
+M → 1 10 1 10 1 10
+N ↓ CA BA ASR BA ASR CA BA ASR BA ASR CA BA ASR BA ASR
+1
+99.52
+99.36 100 99.4 100
+94.69
+94.42 99.76 93.97 99.97
+99.40
+99.38 100 99.20 99.91
+2 98.93 99.50 99.29 100 94.43 98.51 93.83 99.43 99.36 100 99.08 98.88
+4 99.36 99.93 99.43 96.24 94.38 99.70 93.49 98.23 99.36 99.89 99.06 99.13
+5 99.44 95.06 99.40 95.49 94.44 99.79 93.94 99.88 99.25 99.61 99.44 99.77
+Datasets (Models) MNIST (Mobilenetv2 [58]) CIFAR-10 (Resnet18 [60]) GTSRB (Resnet18 [60])
+M → 1 10 1 10 1 10
+N ↓ CA BA ASR BA ASR CA BA ASR BA ASR CA BA ASR BA ASR
+1
+99.50
+99.25 100 99.24 100
+94.02
+93.23 99.97 93.68 99.97
+99.42
+99.40 100 99.22 99.90
+2 99.26 100 99.24 99.74 93.11 96.75 93.70 99.38 99.47 100 99.33 98.24
+4 99.27 100 99.18 99.97 93.02 93.62 93.35 95.55 99.04 99.78 99.21 98.47
+5 99.1 99.81 99.17 98.51 93.32 99.72 93.87 99.81 99.22 99.64 99.35 99.89
+TABLE IV
+EXPERIMENTAL RESULTS OF OUR M-TO-N BACKDOOR ATTACK ON THE
+IMAGE NET-10 DATASET WITH RESNET 18.
+M → 1 2 CA (%)
+N ↓ BA (%) SR (%) BA (%) ASR (%)
+1 99.20 99.80 98.40 99.80
+99.012 98.40 6.20 97.40 93.20
+4 98.20 94.20 97.40 96.80
+5 97.00 97.20 96.60 98.80
+Additionally, we measure the visual quality of poisoned im-
+ages using peak-signal-to-noise-ratio (PSNR), structural sim-
+ilarity index measure (SSIM), and learned perceptual image
+patch similarity (LPIPS), where higher PSNR and SSIM, and
+lower LPIPS suggest more natural image appearances [61].
+The trigger embedding network H is trained with the Adam
+optimizer, which starts with a learning rate of 0.0002, and its
+learning rate will decay by 0.2 if the loss does not decrease
+within five epochs. DNN models are trained with the SGD
+optimizer, whose initial learning rate is 0.01, and reduced by
+a factor of 10 when the training epochs reach 100 and 150. The
+maximum epoch is 200. The hyper-parameters λH, λ(1)
+H , λ(2)
+H ,
+and λR are 1, and λD is 0.01. All experiments are performed
+on a server with the Ubuntu 16.04.6 LTS operating system,
+equipped with a 3.20GHz CPU, NVIDIA’s GeForce GTX3090
+GPU with 62G RAM, and an 8TB hard disk.
+B. Attack Effectiveness
+Our Attack Effectiveness. We design experiments by setting
+M ∈ {1,10}, N ∈ {1,2, 4, 5} on the MNIST, CIFAR-10,
+and GTSRB datasets. To alleviate the pressure on the DNN
+model’s generalization ability on high-resolution datasets (e.g.,
+ImageNet), we set the number of triggers M (M ∈ {1, 2}). We
+employ the M ×N triggers to uniformly poison the testing set,
+upon which we calculate the BA and ASR of the backdoored
+models. Table III and Table IV show that the ASRs for our
+M-to-N attack approach 100% across different values of M
+and N, with BAs and CAs discrepancie around 1%. The
+TABLE V
+COMPARISON (%) OF OUR M-TO-N ATTACK WITH ADVANCED ATTACKS
+AGAINST A SINGLE TARGET CLASS . THE HIGHEST BA AND ASR SCORES
+ARE HIGHLIGHTED IN BOLD .
+Datasets Input-Aware [12] WaNet [14] Ours
+BA ASR BA ASR BA ASR
+MNIST 99.54 99.54 99.52 99.86 99.36 100
+CIFAR-10 94.65 99.32 94.15 99.86 94.42 99.76
+GTSRB 99.27 99.84 98.97 98.78 99.38 100
+ImageNet-10 97.80 99.60 97.60 70.60 99.20 99.80
+results validate the effectiveness of all triggers in activating the
+backdoors and the capability of our attack to target multiple
+targets with different triggers. Additionally, the uniformly
+high ASRs across various model architectures demonstrate the
+generalizability of our M-to-N attack to different datasets and
+DNN models.
+Comparison with Advanced Attacks. To assess the effec-
+tiveness of the M-to-N backdoor attack on a single target
+class, we conduct a comparison with two state-of-the-art
+backdoor attacks, Input-Aware [12] and WaNet [14]. The
+comparison experiments are carried out using their publicly
+available source codes with the models described in the upper
+half of Table III. Table V demonstrates that our M-to-N
+attack achieves the highest ASRs on the MNIST, GTSRB,
+and ImageNet-10 datasets and exhibits modest performance
+on CIFAR-10. The negligible differences in BAs compared
+to Input-Aware are likely due to the inherent randomness in
+DNN training processes. Moreover, our attack maintains more
+consistent performance across different datasets than WaNet,
+which experiences a notable decline in ASR on ImageNet-10.
+Comparison with the One-to-N attack. To evaluate the
+effectiveness of the M-to-N attack on multiple target classes,
+we compare it with the One-to-N attack [24] across four
+datasets, targeting four classes simultaneously. Due to the
+unavailability of the source code for the One-to-N attack, our
+implementation may have variations in hyper-parameters and
+configuration settings. Generally, our attack outperforms the
+This article has been accepted for publication in IEEE Transactions on Circuits and Systems for Video Technology. This is the author's version which has not been fully edited and 
+content may change prior to final publication. Citation information: DOI 10.1109/TCSVT.2024.3417410
+© 2024 IEEE. Personal use is permitted, but republication/redistribution requires IEEE permission.
+See https://www.ieee.org/publications/rights/index.html for more information.
+
+[Page 9]
+8
+(a)
+ (b)
+ (c)
+ (d)
+ (e)
+ (f)
+ (g)
+ (h)
+ (i)
+Fig. 4. Visual effects of the poisoned images in our M-to-N backdoor attack (1-to-2 attack on the left and 2-to-1 attack on the right). (a) Original images;
+(b) poisoned images for two target classes; (c) residuals of (a) and (b); (d) real triggers for generating (b); (e) recovered triggers from (b); (f) poisoned images
+for one target class using two different triggers; (g) residuals of (a) and (f); (h) real triggers for generating (f); (i) recovered triggers from (f).
+TABLE VI
+COMPARISON (%) OF OUR BACKDOOR ATTACK WITH THE ONE-TO-N [24]
+BACKDOOR ATTACK ON ATTACKING FOUR TARGET CLASSES
+SIMULTANEOUSLY . THE HIGHEST BA AND ASR SCORES ARE
+HIGHLIGHTED IN BOLD .
+Datasets One-to-N [24] Ours
+BA ASR BA ASR
+MNIST 99.26 99.61 99.36 99.93
+CIFAR-10 90.76 87.35 94.38 99.70
+GTSRB 97.50 76.34 99.36 99.89
+ImageNet-10 98.60 88.20 98.20 94.20
+TABLE VII
+PSNR, SSIM AND LPIPS1 (LPIPS VGG) AND LPIPS2 (LPIPS ALEX )
+AVERAGE VALUES OF OUR M-TO-N BACKDOOR ATTACK .
+#Targets PSNR SSIM LPIPS1 LPIPS2
+1 45.87 0.9953 0.0001 0.0026
+2 41.29 0.9864 0.0006 0.0110
+4 44.88 0.9936 0.0041 0.0002
+5 45.88 0.9951 0.0002 0.0030
+One-to-N attack in both BAs and ASRs, except for a slight
+0.4% lower BA on ImageNet-10.
+C. Invisibility of Triggers
+We test the invisibility of the triggers in our M-to-N
+backdoor attack from both visual and quantitative perspectives.
+1) Visual Effects: We conduct two different attack
+paradigms, namely the 1-to-2 attack (M = 1, N = 2) and
+the 2-to-1 attack (M = 2,N = 1), to demonstrate the visual
+effects of the poisoned images on ImageNet-10, as displayed
+in fig. 4. The poisoned images are indistinguishable from their
+clean counterparts, as shown in Figs. 4 (a) and (b). Besides,
+figs. 4 (c) and (g) suggest that our trigger embedding network
+H can effectively hide the triggers in the clean images. The
+recovered triggers in Figs. 4 (e) and (i) preserve their original
+contents compared to the actual triggers in Figs. 4 (d) and (h).
+2) Quantitative Results: We evaluate the average PSNR,
+SSIM, and LPIPS values on the poisoned testing datasets
+and simply display the results of our 1-to-N attack paradigm
+(M = 1) on the CIFAR-10 dataset in Table VII. Similar
+results are observed on other datasets and the 10-to- N attack
+paradigm. As shown in Table VII, the PSNR values exceed
+40 dB, SSIM values are close to 1, and LPIPS values are
+near 0, indicating a high degree of similarity between the
+Clean
+PSNR (dB)
+Input-Aware
+19.90
+WaNet
+28.92
+One-to-N
+30.19
+Ours
+44.54
+Fig. 5. Generated poisoned images. The top row shows the poisoned images,
+while the bottom row indicates the residuals between the poisoned and clean
+images.
+poisoned and clean images. Furthermore, the SSIM and PSNR
+values do not significantly decrease as the number of target
+classes increases, suggesting the invisibility of our triggers
+across multiple target classes.
+3) Comparisons with Prior Backdoor Attacks:We first cal-
+culate the average PSNR values of the poisoned images in the
+whole poisoned testing dataset with their clean images. Note
+that the One-to-N and our M-to-N attacks can simultaneously
+attack multiple target classes, and we set the number of the
+target classes as four (N = 4) in our experiment. The average
+PSNR values of our M-to-N, WaNet [14], Input-Aware [12]
+and One-to-N [24] attacks are 44.88 dB, 23.32 dB, 20.66 dB,
+and 29.80 dB, respectively. Our M-to-N backdoor attack can
+generate poisoned images with a much larger average PSNR
+value than other attacks.
+We also show the visual effects of poisoning the clean
+image frog for different single-target attacks and the poisoned
+image with the maximum PSNR value for the One-to-N attack
+and the poisoned image with the minimum PSNR value for
+our M-to-N attack. As can be seen from Fig. 5, the Input-
+Aware [12] and One-to-N [24] attacks have clear triggers. Both
+WaNet [14] and our M-to-N attacks can generate poisoned
+images indistinguishable from the originals; however, the
+residuals indicate that the modification to the clean image
+in our M-to-N is undetectable. This result verifies the high
+invisibility of the triggers in our M-to-N attack.
+This article has been accepted for publication in IEEE Transactions on Circuits and Systems for Video Technology. This is the author's version which has not been fully edited and 
+content may change prior to final publication. Citation information: DOI 10.1109/TCSVT.2024.3417410
+© 2024 IEEE. Personal use is permitted, but republication/redistribution requires IEEE permission.
+See https://www.ieee.org/publications/rights/index.html for more information.
+
+[Page 10]
+9
+/uni00000013/uni00000011/uni00000013/uni00000013/uni00000011/uni00000015/uni00000013/uni00000011/uni00000017/uni00000013/uni00000011/uni00000019/uni00000013/uni00000011/uni0000001b/uni00000014/uni00000011/uni00000013
+/uni00000029/uni00000055/uni00000044/uni00000046/uni00000057/uni0000004c/uni00000052/uni00000051/uni00000003/uni00000052/uni00000049/uni00000003/uni00000033/uni00000055/uni00000058/uni00000051/uni00000048/uni00000047/uni00000003/uni00000031/uni00000048/uni00000058/uni00000055/uni00000052/uni00000051/uni00000056
+/uni00000015/uni00000013
+/uni00000017/uni00000013
+/uni00000019/uni00000013
+/uni0000001b/uni00000013
+/uni00000014/uni00000013/uni00000013/uni00000025/uni00000024/uni00000012/uni00000024/uni00000036/uni00000035/uni00000003/uni0000000b/uni00000008/uni0000000c
+/uni00000025/uni00000024
+/uni00000024/uni00000036/uni00000035
+(a)
+/uni00000013/uni00000011/uni00000013/uni00000013/uni00000011/uni00000015/uni00000013/uni00000011/uni00000017/uni00000013/uni00000011/uni00000019/uni00000013/uni00000011/uni0000001b/uni00000014/uni00000011/uni00000013
+/uni00000029/uni00000055/uni00000044/uni00000046/uni00000057/uni0000004c/uni00000052/uni00000051/uni00000003/uni00000052/uni00000049/uni00000003/uni00000033/uni00000055/uni00000058/uni00000051/uni00000048/uni00000047/uni00000003/uni00000031/uni00000048/uni00000058/uni00000055/uni00000052/uni00000051/uni00000056
+/uni00000015/uni00000013
+/uni00000017/uni00000013
+/uni00000019/uni00000013
+/uni0000001b/uni00000013
+/uni00000014/uni00000013/uni00000013/uni00000025/uni00000024/uni00000012/uni00000024/uni00000036/uni00000035/uni00000003/uni0000000b/uni00000008/uni0000000c
+/uni00000025/uni00000024
+/uni00000024/uni00000036/uni00000035 (b)
+/uni00000013/uni00000011/uni00000013/uni00000013/uni00000011/uni00000015/uni00000013/uni00000011/uni00000017/uni00000013/uni00000011/uni00000019/uni00000013/uni00000011/uni0000001b/uni00000014/uni00000011/uni00000013
+/uni00000029/uni00000055/uni00000044/uni00000046/uni00000057/uni0000004c/uni00000052/uni00000051/uni00000003/uni00000052/uni00000049/uni00000003/uni00000033/uni00000055/uni00000058/uni00000051/uni00000048/uni00000047/uni00000003/uni00000031/uni00000048/uni00000058/uni00000055/uni00000052/uni00000051/uni00000056
+/uni00000015/uni00000013
+/uni00000017/uni00000013
+/uni00000019/uni00000013
+/uni0000001b/uni00000013
+/uni00000014/uni00000013/uni00000013/uni00000025/uni00000024/uni00000012/uni00000024/uni00000036/uni00000035/uni00000003/uni0000000b/uni00000008/uni0000000c
+/uni00000025/uni00000024
+/uni00000024/uni00000036/uni00000035 (c)
+/uni00000013/uni00000011/uni00000013/uni00000013/uni00000011/uni00000015/uni00000013/uni00000011/uni00000017/uni00000013/uni00000011/uni00000019/uni00000013/uni00000011/uni0000001b/uni00000014/uni00000011/uni00000013
+/uni00000029/uni00000055/uni00000044/uni00000046/uni00000057/uni0000004c/uni00000052/uni00000051/uni00000003/uni00000052/uni00000049/uni00000003/uni00000033/uni00000055/uni00000058/uni00000051/uni00000048/uni00000047/uni00000003/uni00000031/uni00000048/uni00000058/uni00000055/uni00000052/uni00000051/uni00000056
+/uni00000015/uni00000013
+/uni00000017/uni00000013
+/uni00000019/uni00000013
+/uni0000001b/uni00000013
+/uni00000014/uni00000013/uni00000013/uni00000025/uni00000024/uni00000012/uni00000024/uni00000036/uni00000035/uni00000003/uni0000000b/uni00000008/uni0000000c
+/uni00000025/uni00000024
+/uni00000024/uni00000036/uni00000035 (d)
+Fig. 6. Ability of our M-to-N backdoor attack to resist the fine-pruning defence on different datasets. Results with trigger number M = 1for (a) MNIST,
+(b) CIFAR-10, (c) GTSRB, and (d) ImageNet-10 datasets when simultaneously attacking five target classes.
+D. Attack Robustness
+We evaluate the robustness of our M-to-N backdoor at-
+tack under different pre-processing operations and compare it
+with prior backdoor attacks. These pre-processing operations
+include flipping, random rotation (Rotation), padding to the
+original size after shrinking (Shrinking&Padding), resizing to
+the original size after random cropping (Cropping&Resizing),
+and Gaussian noise blurring.
+As shown in Table VIII, our M-to-N attack achieves
+the highest ASRs against most pre-processing operations.
+In contrast, baseline attacks exhibit significant reductions in
+ASRs under similar conditions, particularly with operations
+such as S&P. This vulnerability in baseline attacks could be
+attributed that their triggers typically modify only a small
+portion of poisoned images, rendering them sensitive to the
+change of position and appearance by preprocessing oper-
+ations, as discussed in [41], [62]. The ASR of our attack
+under JPEG compression significantly outperforms advanced
+attacks such as the Input-aware and WaNet, demonstrating
+our attack’s enhanced robustness to JPEG compression. Our
+attack is more susceptible to high levels of JPEG compression
+(i.e., low-quality factor) compared to the One-to-N method.
+This is because we use subtle perturbations as real triggers,
+whereas the One-to-N method affects only small pixel areas.
+As a result, our method introduces more high-frequency in-
+formation, making it more sensitive to compression. However,
+the subtle nature of our triggers also enhances our attack’s
+robustness against other preprocessing operations like rotation
+or cropping, making it resilient in various scenarios.
+VI. E VADING EXISTING DEFENSES
+We evaluate the ability of our defense to evade existing
+defenses, including Fine-Pruning [25], Neural Cleanse [26],
+Neural Attention Distillation [40] and Adversarial Neuron
+Pruning [44], Meta Neural Trojan Detection [46], STRIP [27],
+and SentiNet [28]. Note that our attack exhibits similar re-
+sistance against these defenses with different settings of M
+and N, and thus we mainly display the results of our 1-to-N
+(M = 1) attack. The results of our 10-to-N (M = 10) attack
+are shown in the supplementary material.
+A. Fine-Pruning
+As discussed in Section II-B, the fine-pruning (FP) defense
+directly removes backdoors by pruning the dormant neurons
+when inputting the clean images. Following the settings in
+TABLE VIII
+ROBUSTNESS OF DIFFERENT BACKDOOR ATTACKS AGAINST COMMON
+PRE -PROCESSING OPERATIONS . THE VALUES ARE THE ASR S (%) ON THE
+CIFAR-10 DATASET (THE ASR S OF THE ONE-TO-N ATTACK AND OUR
+1-TO-4 ATTACK ARE OBTAINED ON TESTING DATASETS POISONED BY
+FOUR TRIGGERS EQUALLY .). T HE HIGHEST ASR SCORES FOR
+SINGLE -TARGET AND MULTI -TARGET ATTACKS ARE IN BOLD .
+OPs. Single-target Multi-target
+Input-Aware WaNet 1-to-1 One-to-N 1-to-4
+None 99.32 99.86 99.76 87.35 99.70
+Flipping 74.26 76.29 97.18 57.87 96.49
+Rotation 75.71 17.17 95.30 51.68 95.11
+S&P1 78.60 99.69 93.98 12.91 91.59
+C&R2 81.65 99.01 96.51 87.62 96.35
+GBL3 70.57 12.22 85.00 80.63 90.27
+JPEG 50 1.80 0.48 44.77 57.71 44.07
+JPEG 75 1.67 0.55 47.37 68.33 47.65
+1 “S&P” indicates Shrinking&Padding.
+2 “C&R” means Cropping&Resizing.
+3 “GBL” means Gaussian noise blurring.
+/uni00000030/uni00000031/uni0000002c/uni00000036/uni00000037/uni00000026/uni0000002c/uni00000029/uni00000024/uni00000035/uni00000010/uni00000014/uni00000013/uni0000002a/uni00000037/uni00000036/uni00000035/uni00000025/uni0000002c/uni00000050/uni00000044/uni0000004a/uni00000048/uni00000031/uni00000048/uni00000057/uni00000010/uni00000014/uni00000013/uni00000013/uni00000011/uni00000013
+/uni00000013/uni00000011/uni00000018
+/uni00000014/uni00000011/uni00000013
+/uni00000014/uni00000011/uni00000018
+/uni00000015/uni00000011/uni00000013
+/uni00000014/uni00000003/uni00000057/uni00000044/uni00000055/uni0000004a/uni00000048/uni00000057
+/uni00000015/uni00000003/uni00000057/uni00000044/uni00000055/uni0000004a/uni00000048/uni00000057/uni00000056
+/uni00000017/uni00000003/uni00000057/uni00000044/uni00000055/uni0000004a/uni00000048/uni00000057/uni00000056
+/uni00000018/uni00000003/uni00000057/uni00000044/uni00000055/uni0000004a/uni00000048/uni00000057/uni00000056
+(a)
+MNIST CIFAR-10 GTSRB ImageNet-100
+2
+4
+Input-Aware
+WaNet
+One-to-N
+Ours (b)
+Fig. 7. Ability of our M-to-N backdoor attack to resist NC. The anomaly
+indexes of our attack under case (a) a single trigger (M = 1) per target class,
+and case. (b) Anomaly index comparison of different backdoor attacks with
+our 1-to-4 attack (M = 1and N = 4).
+previous methods [12]–[14], we also evaluate the resistance
+of our M-to-N attack to FP by analyzing the activation of
+the neurons in the last convolutional layer. Fig. 6 displays
+the pruning effects of the 1-to-N attack when attacking five
+target classes simultaneously (i.e., M = 1, N= 5) on the
+four datasets. It can be seen that the ASRs of our attack only
+decrease slightly with the increase of the fraction of pruned
+neurons. Furthermore, the ASRs of our attack decrease after
+the BAs, indicating that FP cannot remove our backdoors
+without impacting the performance of original tasks.
+B. Neural Cleanse
+NC reverses a trigger for each class label by transforming
+the predictions of all poisoned images to the label and applying
+This article has been accepted for publication in IEEE Transactions on Circuits and Systems for Video Technology. This is the author's version which has not been fully edited and 
+content may change prior to final publication. Citation information: DOI 10.1109/TCSVT.2024.3417410
+© 2024 IEEE. Personal use is permitted, but republication/redistribution requires IEEE permission.
+See https://www.ieee.org/publications/rights/index.html for more information.
+
+[Page 11]
+10
+/uni00000030/uni00000031/uni0000002c/uni00000036/uni00000037/uni00000026/uni0000002c/uni00000029/uni00000024/uni00000035/uni00000010/uni00000014/uni00000013/uni0000002a/uni00000037/uni00000036/uni00000035/uni00000025/uni00000013
+/uni00000015
+/uni00000017
+/uni00000019
+/uni0000001b
+/uni00000014/uni00000013
+/uni00000014/uni00000015
+/uni00000014/uni00000017
+/uni00000014/uni00000019
+/uni00000014/uni00000003/uni00000057/uni00000044/uni00000055/uni0000004a/uni00000048/uni00000057
+/uni00000015/uni00000003/uni00000057/uni00000044/uni00000055/uni0000004a/uni00000048/uni00000057/uni00000056
+/uni00000017/uni00000003/uni00000057/uni00000044/uni00000055/uni0000004a/uni00000048/uni00000057/uni00000056
+/uni00000018/uni00000003/uni00000057/uni00000044/uni00000055/uni0000004a/uni00000048/uni00000057/uni00000056
+(a)
+MNIST CIFAR-10 GTSRB
+0.2
+2.0
+4.0
+6.0
+8.0
+10.0
+12.0
+14.0
+16.0
+18.0
+One-to-N (0.03)
+Input-Aware
+WaNet
+One-to-N
+Ours (b)
+Fig. 8. Ability of our M-to-N backdoor attack to resist the STRIP defense.
+(a) The minimum entropy of our attack with a single trigger (M = 1) for
+different targets. (b) The comparison of the minimum entropy among different
+attacks with our 1-to-4 attack (M = 1and N = 4).
+TABLE IX
+PERFORMANCE (%) OF OUR M-TO-N BACKDOOR ATTACK TO RESIST THE
+ANP AND NAD DEFENSES ON THE MNIST, CIFAR-10, AND GTSRB
+DATASETS WHEN ATTACKING FIVE TARGET CLASSES .
+Dataset Defence M = 1 M = 10
+BA ASR BA ASR
+MNIST
+None 99.1 99.81 99.27 98.51
+ANP 6.4 19.75 11.35 20.32
+NAD 11.35 19.87 11.35 20.32
+CIFAR-10
+None 93.32 99.72 93.87 99.81
+ANP 93.02 88.93 93.09 90.93
+NAD 40.78 10.88 36.88 7.66
+GTSRB
+None 99.22 99.64 99.35 99.89
+ANP 94.85 98.91 96.18 98.36
+NAD 7.11 0.18 8.31 1.26
+anomaly detection to discriminate the triggers that are notably
+smaller than the rest. The anomaly index threshold is set at
+two, and any model with an anomaly index larger than two is
+considered a backdoored model. The results in Figs. 7(a) reveal
+that the average anomaly indices of our attack consistently
+remain below this threshold. Also, Fig. 7(b) illustrates that our
+attack achieves the lowest anomaly index values compared to
+other attacks, exhibiting higher robustness.
+C. STRIP
+STRIP [27] perturbs inputs with clean images and calculates
+the entropy of the resulting mixture predictions. A low entropy
+indicates a violation of the input-dependence property of a
+clean model and suggested a backdoor image. The entropy
+boundary is set at 0.2, and any image with an entropy below
+this value is considered a backdoor image. Fig. 8(a) shows that
+all entropy values of our attack exceed the detection threshold,
+and Fig. 8(b) shows that our M-to-N attack achieves a larger
+minimum entropy than other attacks in most cases. The results
+indicate the strong ability of our attack to withstand the STRIP
+defense. However, One-to-N exhibits lower entropy on MNIST
+due to its strategy of modifying edge pixel values, which
+are uniformly consistent across MNIST images, resembling a
+variant of BadNets. Additionally, Fig. 9 illustrates consistent
+entropy distributions for clean and backdoor images on the
+ImageNet-10 dataset, across various target classes and triggers.
+D. Two Post-Training-Based Defenses
+We also evaluate the robustness of our M-to-N attack
+against two advanced model-based defenses, Neural Atten-
+tion Distillation (NAD) [40] and Adversarial Neuron Pruning
+(ANP) [44]. ANP applies fine-pruning to remove the neurons
+sensitive to adversarial perturbations, while NAD leverages a
+teacher model to guide the fine-tuning process of backdoored
+DNN models. Following the settings of NAD and ANP, we
+assume that defenders have a subset of clean images from
+the original training dataset (5% for NAD and 1% for ANP),
+and evaluate the effectiveness of these defenses against our
+attack with different numbers of triggers. Table IX shows
+the BAs and ASRs of our backdoored models targeting five
+target classes simultaneously (N = 5) on different datasets
+after undergoing the backdoor erasing processes of NAD and
+ANP. As we can see, the ANP defense has minimal impact
+on the BAs and ASRs of the M-to-N attack on the CIFAR-
+10 and GTSRB datasets, while significantly reducing both
+metrics on the MNIST datasets. The results indicate that our
+attack is resistant to the ANP defense. For NAD, while ASRs
+decrease, BAs degrade even more significantly, demonstrating
+the resistance of our attack to the NAD defense.
+E. Meta Neural Trojan Detection
+Meta Neural Trojan Detection (MNTD) [46] trains a meta-
+classifier to predict whether a given model is a backdoored
+model or not. The defender first calculates a threshold on
+the training dataset, and a suspicious model is considered
+backdoored if the prediction score exceeded the threshold. We
+test the resistance of our M-to-N attack against the MNTD
+defense on the MNIST, CIFAR-10, and GTSRB datasets.
+Fig. 10 shows the prediction scores of the trained meta-
+classifier on the M-to-N attack targeting five target classes
+simultaneously (N = 5) with different numbers of triggers
+M (M = 1,10). As can be seen, all the prediction scores on
+the three datasets are smaller than their respective thresholds,
+demonstrating that our M-to-N attack is resistant to MNTD.
+F . SentiNet
+The SentiNet [28] defense utilized the input saliency maps
+to detect potential trigger regions within incoming inputs. The
+results in Fig. 11 show that our poisoned images consistently
+exhibit substantial areas of overlap with the corresponding
+clean images, and the trigger regions of the baseline defenses
+are readily identifiable. This is because our triggers are related
+to the target classes and are well distributed in the clean
+images via the poisoned image generation framework. The
+experimental results demonstrate that our M-to-N attack can
+withstand the SentiNet defense.
+1The meta-classifier’s score is not constrained by the sigmoid activation
+function and does not directly indicate the probability of a backdoor in the
+model. A DNN model is classified as backdoored if its score exceeds the
+threshold; otherwise, it is considered benign.
+This article has been accepted for publication in IEEE Transactions on Circuits and Systems for Video Technology. This is the author's version which has not been fully edited and 
+content may change prior to final publication. Citation information: DOI 10.1109/TCSVT.2024.3417410
+© 2024 IEEE. Personal use is permitted, but republication/redistribution requires IEEE permission.
+See https://www.ieee.org/publications/rights/index.html for more information.
+
+[Page 12]
+11
+/uni00000016/uni00000011/uni00000013/uni00000016/uni00000011/uni00000018/uni00000017/uni00000011/uni00000013
+/uni00000028/uni00000051/uni00000057/uni00000055/uni00000052/uni00000053/uni0000004b/uni0000005c
+/uni00000013/uni00000011/uni00000013
+/uni00000013/uni00000011/uni00000014
+/uni00000013/uni00000011/uni00000015
+/uni00000013/uni00000011/uni00000016/uni00000033/uni00000055/uni00000052/uni00000045/uni00000044/uni00000045/uni0000004c/uni0000004f/uni0000004c/uni00000057/uni0000005c
+/uni0000002c/uni00000050/uni00000044/uni0000004a/uni00000048/uni00000031/uni00000048/uni00000057/uni00000010/uni00000014/uni00000013
+(a)
+/uni00000016/uni00000011/uni00000013/uni00000016/uni00000011/uni00000018/uni00000017/uni00000011/uni00000013
+/uni00000028/uni00000051/uni00000057/uni00000055/uni00000052/uni00000053/uni0000004b/uni0000005c
+/uni00000013/uni00000011/uni00000013
+/uni00000013/uni00000011/uni00000014
+/uni00000013/uni00000011/uni00000015
+/uni00000013/uni00000011/uni00000016/uni00000033/uni00000055/uni00000052/uni00000045/uni00000044/uni00000045/uni0000004c/uni0000004f/uni0000004c/uni00000057/uni0000005c
+/uni0000002c/uni00000050/uni00000044/uni0000004a/uni00000048/uni00000031/uni00000048/uni00000057/uni00000010/uni00000014/uni00000013 (b)
+/uni00000015/uni00000011/uni00000018/uni00000016/uni00000011/uni00000013/uni00000016/uni00000011/uni00000018/uni00000017/uni00000011/uni00000013
+/uni00000028/uni00000051/uni00000057/uni00000055/uni00000052/uni00000053/uni0000004b/uni0000005c
+/uni00000013/uni00000011/uni00000013
+/uni00000013/uni00000011/uni00000014
+/uni00000013/uni00000011/uni00000015/uni00000033/uni00000055/uni00000052/uni00000045/uni00000044/uni00000045/uni0000004c/uni0000004f/uni0000004c/uni00000057/uni0000005c
+/uni0000002c/uni00000050/uni00000044/uni0000004a/uni00000048/uni00000031/uni00000048/uni00000057/uni00000010/uni00000014/uni00000013 (c)
+/uni00000014/uni00000011/uni00000018/uni00000015/uni00000011/uni00000013/uni00000015/uni00000011/uni00000018/uni00000016/uni00000011/uni00000013/uni00000016/uni00000011/uni00000018
+/uni00000028/uni00000051/uni00000057/uni00000055/uni00000052/uni00000053/uni0000004b/uni0000005c
+/uni00000013/uni00000011/uni00000013
+/uni00000013/uni00000011/uni00000014
+/uni00000013/uni00000011/uni00000015/uni00000033/uni00000055/uni00000052/uni00000045/uni00000044/uni00000045/uni0000004c/uni0000004f/uni0000004c/uni00000057/uni0000005c
+/uni0000002c/uni00000050/uni00000044/uni0000004a/uni00000048/uni00000031/uni00000048/uni00000057/uni00000010/uni00000014/uni00000013 (d)
+Fig. 9. Ability of our M-to-N backdoor attack to resist the STRIP defence on the ImageNet-10 dataset. (a)-(d) represent results of different values of M
+and N. (a) 1-to-1 attack (M = 1, N = 1), (b) 2-to-1 attack, (c) 1-to-5 attack, (d) 2-to-5 attack.
+/uni00000030/uni00000031/uni0000002c/uni00000036/uni00000037/uni00000026/uni0000002c/uni00000029/uni00000024/uni00000035/uni00000010/uni00000014/uni00000013/uni0000002a/uni00000037/uni00000036/uni00000035/uni00000025
+/uni00000013
+/uni00000015
+/uni00000017
+/uni00000019
+/uni0000001b/uni00000014/uni00000003/uni00000057/uni00000055/uni0000004c/uni0000004a/uni0000004a/uni00000048/uni00000055
+/uni00000014/uni00000013/uni00000003/uni00000057/uni00000055/uni0000004c/uni0000004a/uni0000004a/uni00000048/uni00000055/uni00000056
+/uni00000057/uni0000004b/uni00000055/uni00000048/uni00000056/uni0000004b/uni00000052/uni0000004f/uni00000047
+Fig. 10. Ability of our M-to-N attack to resist the MNTD defense on different
+datasets when attacking five target classes 1.
+(a)
+ (b)
+ (c)
+ (d)
+ (e)
+Fig. 11. The poisoned images generated by various attacks, along with their
+corresponding saliency maps, highlight the most important regions in the
+images.
+(a) Clean images; (b) Input-Aware [12]; (c) WaNet [14]; (d)
+One-to-N [24]; (d) Ours.
+VII. D ISCUSSION
+A. Effects of the Poisoning Ratio
+We test the BAs and ASRs of the 1-to-1 ( M = 1, N = 1)
+and 10-to-1 (M = 10, N = 1) attacks on different datasets
+when ρ gradually increases from 2% to 10%. The results on
+the three datasets are shown in Fig. 12. As can be seen, our
+attacks can attain high ASRs (more than 95%) by poisoning
+only 2% of the training dataset. Besides, the ASRs increase
+with the increase of ρ and stabilize near 100%, while the BAs
+remain almost unchanged.
+B. Effects of Grayscale Conversion
+During the poisoned image generation process, each RGB
+trigger image is converted to a grayscale image before con-
+catenating with a clean image. Converting trigger images into
+grayscale format can simplify the input space of the trigger
+embedding network H and reduce the computational com-
+plexity during poisoned image generation, as an RGB color
+image has three channels while a grayscale image has only
+/uni00000013/uni00000011/uni00000013/uni00000015/uni00000013/uni00000011/uni00000013/uni00000017/uni00000013/uni00000011/uni00000013/uni00000019/uni00000013/uni00000011/uni00000013/uni0000001b/uni00000013/uni00000011/uni00000014/uni00000013
+/uni00000033/uni00000052/uni0000004c/uni00000056/uni00000052/uni00000051/uni0000004c/uni00000051/uni0000004a/uni00000003/uni00000035/uni00000044/uni00000057/uni0000004c/uni00000052
+/uni0000001c/uni00000017
+/uni0000001c/uni00000018
+/uni0000001c/uni00000019
+/uni0000001c/uni0000001a
+/uni0000001c/uni0000001b
+/uni0000001c/uni0000001c
+/uni00000014/uni00000013/uni00000013/uni00000025/uni00000024/uni00000012/uni00000024/uni00000036/uni00000035/uni00000003/uni0000000b/uni00000008/uni0000000c
+/uni00000025/uni00000024/uni00000003/uni0000000b/uni00000030/uni00000031/uni0000002c/uni00000036/uni00000037/uni0000000c
+/uni00000025/uni00000024/uni00000003/uni0000000b/uni00000026/uni0000002c/uni00000029/uni00000024/uni00000035/uni00000010/uni00000014/uni00000013/uni0000000c
+/uni00000025/uni00000024/uni00000003/uni0000000b/uni0000002a/uni00000037/uni00000036/uni00000035/uni00000025/uni0000000c
+/uni00000024/uni00000036/uni00000035/uni00000003/uni0000000b/uni00000030/uni00000031/uni0000002c/uni00000036/uni00000037/uni0000000c
+/uni00000024/uni00000036/uni00000035/uni00000003/uni0000000b/uni00000026/uni0000002c/uni00000029/uni00000024/uni00000035/uni00000010/uni00000014/uni00000013/uni0000000c
+/uni00000024/uni00000036/uni00000035/uni00000003/uni0000000b/uni0000002a/uni00000037/uni00000036/uni00000035/uni00000025/uni0000000c
+(a)
+/uni00000013/uni00000011/uni00000013/uni00000015/uni00000013/uni00000011/uni00000013/uni00000017/uni00000013/uni00000011/uni00000013/uni00000019/uni00000013/uni00000011/uni00000013/uni0000001b/uni00000013/uni00000011/uni00000014/uni00000013
+/uni00000033/uni00000052/uni0000004c/uni00000056/uni00000052/uni00000051/uni0000004c/uni00000051/uni0000004a/uni00000003/uni00000035/uni00000044/uni00000057/uni0000004c/uni00000052
+/uni0000001c/uni00000015
+/uni0000001c/uni00000016
+/uni0000001c/uni00000017
+/uni0000001c/uni00000018
+/uni0000001c/uni00000019
+/uni0000001c/uni0000001a
+/uni0000001c/uni0000001b
+/uni0000001c/uni0000001c
+/uni00000014/uni00000013/uni00000013/uni00000025/uni00000024/uni00000012/uni00000024/uni00000036/uni00000035/uni00000003/uni0000000b/uni00000008/uni0000000c
+/uni00000025/uni00000024/uni00000003/uni0000000b/uni00000030/uni00000031/uni0000002c/uni00000036/uni00000037/uni0000000c
+/uni00000025/uni00000024/uni00000003/uni0000000b/uni00000026/uni0000002c/uni00000029/uni00000024/uni00000035/uni00000010/uni00000014/uni00000013/uni0000000c
+/uni00000025/uni00000024/uni00000003/uni0000000b/uni0000002a/uni00000037/uni00000036/uni00000035/uni00000025/uni0000000c
+/uni00000024/uni00000036/uni00000035/uni00000003/uni0000000b/uni00000030/uni00000031/uni0000002c/uni00000036/uni00000037/uni0000000c
+/uni00000024/uni00000036/uni00000035/uni00000003/uni0000000b/uni00000026/uni0000002c/uni00000029/uni00000024/uni00000035/uni00000010/uni00000014/uni00000013/uni0000000c
+/uni00000024/uni00000036/uni00000035/uni00000003/uni0000000b/uni0000002a/uni00000037/uni00000036/uni00000035/uni00000025/uni0000000c (b)
+Fig. 12. Effects of the poisoning ratio (ρ) to our M-to-N backdoor attack
+on the three datasets. (a) 1-to-1 attack (M = 1, N = 1); (b) 10-to-1 attack
+(M = 10,N = 1).
+TABLE X
+EFFECTS OF TRIGGER GRAYSCALE CONVERSION IN THE POISONED IMAGE
+GENERATION FRAMEWORK .
+Trigger BA (%) ASR (%)
+Natural 97.80 52.7
+Grayscale 98.2 94.2
+one. Besides, color information could mislead the recovery
+network R into recovering the false triggers. To verify this,
+we test the effectiveness of the poisoned images using the color
+trigger images directly in the poisoned image generation. We
+display the results of our 1-to-4 (M = 1, N = 4) attack on
+the ImageNet-10 dataset in Table X as high-resolution images
+pose a greater challenge in hiding and recovering. As we can
+see, the ASR is only 52.7%, significantly lower than those
+using grayscale versions of the triggers, such as 94.2%.
+C. Trigger Selection
+In our M-to-N attack, we randomly select clean images
+corresponding to the target classes to serve as triggers. Because
+all images in the dataset share the same distribution, different
+selections of clean images produce similar results. We also
+conduct experiments using different clean images as triggers.
+Specifically, for a 10-to-4 (M=10, N=4) attack on the CIFAR-
+10 dataset, we conducted two experiments with different
+randomly selected triggers. The results showed BAs of 93.9%
+and 93.88%, and ASRs of 99.87% and 99.95%, respectively.
+The variations in BAs and ASRs were within 1%.
+D. Trigger Sensitivity
+According to the discussions in [12], [13], [50], the static
+triggers can be easily reverse-engineered and detected, whereas
+the dynamic triggers and those with clean features can not be
+This article has been accepted for publication in IEEE Transactions on Circuits and Systems for Video Technology. This is the author's version which has not been fully edited and 
+content may change prior to final publication. Citation information: DOI 10.1109/TCSVT.2024.3417410
+© 2024 IEEE. Personal use is permitted, but republication/redistribution requires IEEE permission.
+See https://www.ieee.org/publications/rights/index.html for more information.
+
+[Page 13]
+12
+TABLE XI
+EFFECTS OF DIFFERENT MODULES .
+Modules BA (%) ASR (%) PSNR (dB)
+H 88.89 11.08 49.26
+H and R 93.90 99.36 43.51
+H, R and D 94.38 99.70 44.82
+detected. In our attack, the semantic information of a trigger
+can be spread all over the whole clean image through the
+trigger embedding network H. Thus the poisoned images are
+determined by the original clean image and trigger, which both
+consist of clean features. The residual between the poisoned
+and clean images is sample-specific and unique, which cannot
+be reverse-engineered. We also put detailed discussions in the
+supplementary material.
+E. Ablation Studies
+Our poisoned image generation framework includes the
+trigger embedding network H, recovery network R, and
+discriminator D. We design ablation studies to explore the
+effect of each module in our framework. We implement a 1-to-
+4 (M = 1,N = 4) attack on the CIFAR-10 dataset to evaluate
+the effectiveness of our M-to-N attack and the invisibility of
+the triggers under the three modules.
+The results in Table XI show that the ASR of the poisoned
+images generated using only the H module is low (11.08%),
+indicating that the backdoor attack is ineffective under the
+settings. However, the ASR increases from 11.08% (H ) to
+99.36% (H and R) and to 99.60% (H , R and D) when the
+R module is added into the poisoned image generation frame-
+work. This shows that the R module is useful for improving
+the ASRs. Compared to the poisoned images generated solely
+using the H, the addition of the R leads to a decrease in
+the PSNR value because some trigger features are correctly
+incorporated into the poisoned images. However, when the
+D module is added, both the ASR and PSNR values show
+improvement. This proves that all three modules are essential
+for achieving effectiveness and invisibility of the triggers.
+VIII. C ONCLUSION
+In this paper, we proposed the M-to-N backdoor attack, a
+new attack paradigm to attack N target classes simultaneously,
+and the backdoor of each target class can be activated by any
+one of M triggers. To avoid introducing external features into
+the training dataset, we use the clean images selected from
+the training dataset as triggers and design a poisoned image
+generation framework to embed the triggers in clean images
+in an invisible manner. Extensive experimental results validate
+that the backdoors of multiple target classes can be effectively
+activated by poisoning only a small part of the training dataset.
+Besides, our attack has strong ability to resist pre-processing
+operations and state-of-the-art defenses. Our future work will
+focus on exploring new defense strategies against the multi-
+target and multi-trigger paradigm, as this attack approach
+presents a more powerful and flexible backdoor threat to
+DNNs.
+
+[Page 14]
+13
+[26] B. Wang, Y . Yao, S. Shan, H. Li, B. Viswanath, H. Zheng, and B. Y .
+Zhao, “Neural cleanse: Identifying and mitigating backdoor attacks in
+neural networks,” in IEEE Symp. on Secur. and Priv., 2019, pp. 707–723.
+[27] Y . Gao, C. Xu, D. Wang, S. Chen, D. C. Ranasinghe, and S. Nepal,
+“Strip: A defence against trojan attacks on deep neural networks,” in
+Annu. Comput. Secur. Appl. Conf., 2019, pp. 113–125.
+[28] E. Chou, F. Tramer, and G. Pellegrino, “Sentinet: Detecting localized
+universal attacks against deep learning systems,” in Proc. IEEE Symp.
+Secur. Priv. Workshops, 2020, pp. 48–54.
+[29] Y . Gao, Y . Li, L. Zhu, D. Wu, Y . Jiang, and S.-T. Xia, “Not all samples
+are born equal: Towards effective clean-label backdoor attacks,” Pat.
+Rec., vol. 139, p. 109512, 2023.
+[30] Y . Gao, Y . Li, X. Gong, S.-T. Xia, and Q. Wang, “Backdoor attack with
+sparse and invisible trigger,” arXiv, 2023.
+[31] X. Gong, Y . Chen, W. Yang, H. Huang, and Q. Wang, “b3: Backdoor
+attacks against black-box machine learning models,” ACM Trans. Priv.
+Secur., 2023.
+[32] Y . Li, Y . Bai, Y . Jiang, Y . Yang, S.-T. Xia, and B. Li, “Untargeted
+backdoor watermark: Towards harmless and stealthy dataset copyright
+protection,” in Proc. Int. Conf. Neural Inf. Process. Syst., 2022.
+[33] M. Xue, Y . Wu, S. Ni, L. Y . Zhang, Y . Zhang, and W. Liu, “Untar-
+geted backdoor attack against deep neural networks with imperceptible
+trigger,” IEEE Trans. on Ind. Informatics, 2023.
+[34] J. Guo, Y . Li, L. Wang, S.-T. Xia, H. Huang, C. Liu, and B. Li, “Domain
+watermark: Effective and harmless dataset copyright protection is closed
+at hand,” in Proc. Int. Conf. Neural Inf. Process. Syst., 2023.
+[35] Y . Li, M. Zhu, X. Yang, Y . Jiang, T. Wei, and S.-T. Xia, “Black-box
+dataset ownership verification via backdoor watermarking,” IEEE Trans.
+Inf. Forensics Secur., 2023.
+[36] Y . Li, L. Zhu, X. Jia, Y . Bai, Y . Jiang, S.-T. Xia, and X. Cao, “Move:
+Effective and harmless ownership verification via embedded external
+features,” arXiv, 2022.
+[37] K. D. Doan, Y . Lao, and P. Li, “Marksman backdoor: Backdoor attacks
+with arbitrary target class,” Proc. Int. Conf. Neural Inf. Process. Syst.,
+pp. 38 260–38 273, 2022.
+[38] Z. Xiang, D. J. Miller, and G. Kesidis, “Detection of backdoors in trained
+classifiers without access to the training set,” IEEE Trans. Neural Netw.
+Learn. Syst., vol. 33, no. 3, pp. 1177–1191, 2022.
+[39] ——, “Post-training detection of backdoor attacks for two-class and
+multi-attack scenarios,” in Proc. Int. Conf. Learn. Representations, 2022,
+pp. 1–12.
+[40] Y . Li, X. Lyu, N. Koren, L. Lyu, B. Li, and X. Ma, “Neural attention
+distillation: Erasing backdoor triggers from deep neural networks,” Proc.
+Int. Conf. Learn. Representations, 2021.
+[41] Y . Li, T. Zhai, Y . Jiang, Z. Li, and S.-T. Xia, “Backdoor attack in the
+physical world,” in Proc. Int. Conf. Learn. Representations workshop,
+2021, pp. 1–6.
+[42] B. Tran, J. Li, and A. Madry, “Spectral signatures in backdoor attacks,”
+in Proc. Int. Conf. Neural Inf. Process. Syst., 2018, pp. 1–16.
+[43] J. Hayase and W. Kong, “Spectre: Defending against backdoor attacks
+using robust covariance estimation,” in Proc. Int. Conf. Mach. Learn.,
+2020, pp. 1–30.
+[44] D. Wu and Y . Wang, “Adversarial neuron pruning purifies backdoored
+deep models,” Proc. Int. Conf. Neural Inf. Process. Syst., pp. 16 913–
+16 925, 2021.
+[45] X. Gong, Y . Chen, W. Yang, Q. Wang, Y . Gu, H. Huang, and C. Shen,
+“Redeem myself: Purifying backdoors in deep learning models using
+self attention distillation,” in Proc. IEEE Symp. Secur. Priv. IEEE
+Computer Society, 2023, pp. 755–772.
+[46] X. Xu, Q. Wang, H. Li, N. Borisov, C. A. Gunter, and B. Li, “Detecting
+ai trojans using meta neural analysis,” in IEEE Symp. on Secur. and
+Priv., 2021, pp. 103–120.
+[47] N. M. Jebreel, J. Domingo-Ferrer, and Y . Li, “Defending against
+backdoor attacks by layer-wise feature analysis,” in PAKDD. Springer,
+2023, pp. 428–440.
+[48] J. Guo, Y . Li, X. Chen, H. Guo, L. Sun, and C. Liu, “Scale-up: An
+efficient black-box input-level backdoor detection via analyzing scaled
+prediction consistency,” Proc. Int. Conf. Learn. Representations, 2023.
+[49] T. Xie, X. Qi, P. He, Y . Li, J. T. Wang, and P. Mittal, “Badexpert:
+Extracting backdoor functionality for accurate backdoor input detection,”
+in Proc. Int. Conf. Neural Inf. Process. Syst., 2023.
+[50] J. Lin, L. Xu, Y . Liu, and X. Zhang, “Composite backdoor attack for
+deep neural network by mixing existing benign features,” in Proc. ACM
+Conf. Comp. Commun. Secur., 2020, pp. 113–131.
+[51] J. Zhang, D. Chen, J. Liao, W. Zhang, H. Feng, G. Hua, and N. Yu,
+“Deep model intellectual property protection via deep watermarking,”
+IEEE Trans. Pattern Anal. Mach. Intell., vol. 44, no. 8, pp. 4005–4020,
+2022.
+[52] H. Wu, G. Liu, Y . Yao, and X. Zhang, “Watermarking neural networks
+with watermarked images,” IEEE Trans. Circuits Syst. Video Technol.,
+vol. 31, no. 7, pp. 2591–2601, 2021.
+[53] O. Ronneberger, P. Fischer, and T. Brox, “U-net: Convolutional networks
+for biomedical image segmentation,” in Proc. Int. Conf. Med. Imag.
+Comput. Comput.-Assisted Intervention, 2015, pp. 234–241.
+[54] Q. Fan, J. Yang, G. Hua, B. Chen, and D. Wipf, “A generic deep
+architecture for single image reflection removal and image smoothing,”
+in Proc. IEEE Conf. Comput. Vis., 2017, pp. 3238–3247.
+[55] P. Isola, J.-Y . Zhu, T. Zhou, and A. A. Efros, “Image-to-image translation
+with conditional adversarial networks,” in IEEE Conf. Comput. Vis.
+Pattern Recognit., 2017, pp. 1125–1134.
+[56] Q. Li, X. Wang, B. Ma, X. Wang, C. Wang, S. Gao, and Y . Shi,
+“Concealed attack for robust watermarking based on generative model
+and perceptual loss,” IEEE Trans. Circuits Syst. Video Technol., vol. 32,
+no. 8, pp. 5695–5706, 2022.
+[57] J. Johnson, A. Alahi, and L. Fei-Fei, “Perceptual losses for real-time
+style transfer and super-resolution,” in Proc. Eur. Conf. Comput. Vis.,
+2016, pp. 694–711.
+[58] M. Sandler, A. Howard, M. Zhu, A. Zhmoginov, and L.-C. Chen,
+“Mobilenetv2: Inverted residuals and linear bottlenecks,” in IEEE Conf.
+Comput. Vis. Pattern Recognit., 2018, pp. 4510–4520.
+[59] K. He, X. Zhang, S. Ren, and J. Sun, “Identity mappings in deep residual
+networks,” in Proc. Eur. Conf. Comput. Vis., 2016, pp. 630–645.
+[60] ——, “Deep residual learning for image recognition,” in IEEE Conf.
+Comput. Vis. Pattern Recognit., 2016, pp. 770–778.
+[61] W. Sun, J. Jin, and W. Lin, “Minimum noticeable difference-based
+adversarial privacy preserving image generation,” IEEE Trans. Circuits
+Syst. Video Technol., vol. 33, no. 3, pp. 1069–1081, 2023.
+[62] J. Zhang, D. Chen, J. Liao, Q. Huang, G. Hua, W. Zhang, and N. Yu,
+“Poison ink: Robust and invisible backdoor attack,” IEEE Trans. Image
+Process., vol. 14, pp. 292–305, 2021.
+Linshan Hou received the B.S. and M.S. degrees
+in Computer Science and Technology from Yanbian
+University, China, in 2019 and Harbin Institute of
+Technology, China, in 2021, respectively. She is
+currently pursuing the Ph.D. degree with Harbin In-
+stitute of Technology, Shenzhen, China. Her research
+interests include AI security, especially backdoor
+learning and AI copyright protection.
+Zhongyun Hua (Senior Member, IEEE) received
+the B.S. degree in software engineering from
+Chongqing University, Chongqing, China, in 2011,
+and the M.S. and Ph.D. degrees in software engineer-
+ing from the University of Macau, Macau, China, in
+2013 and 2016, respectively.
+He is currently a Professor with the School of
+Computer Science and Technology, Harbin Institute
+of Technology, Shenzhen, China. His works have
+appeared in prestigious venues such as IEEE TDSC,
+IEEE TIFS, IEEE TSP, ICML, and CVPR. He has
+been recognized as a ’Highly Cited Researcher 2023’. His current research
+interests include chaotic system, multimedia security, and secure cloud com-
+puting. He has published about 100 papers on the subjects, receiving more
+than 7000 citations. He is an associate editor of International Journal of
+Bifurcation and Chaosand IEEE Signal Processing Letters.
+This article has been accepted for publication in IEEE Transactions on Circuits and Systems for Video Technology. This is the author's version which has not been fully edited and 
+content may change prior to final publication. Citation information: DOI 10.1109/TCSVT.2024.3417410
+© 2024 IEEE. Personal use is permitted, but republication/redistribution requires IEEE permission.
+See https://www.ieee.org/publications/rights/index.html for more information.
+
+[Page 15]
+14
+Yuhong Li received the bachelor’s degree in soft813
+ware engineering from Xidian University, Xi’an,
+China, in 2010, and the Ph.D. degree from the
+Department of CIS, University of Macau, Macau,
+China, in 2016.
+He is currently a Senior Staff Engineer with the
+Security Department, Alibaba Group, Beijing China.
+He has authored more than 20 papers on top-tier
+conferences and journals, including VLDB, ICDE,
+ICASSP, CIKM, IEEE TVCG, TVCG, and EDBT.
+His current research interests include AI for social
+good, multimodal understanding, self-supervised learning on big data, and
+edge computing.
+Dr. Li is a recipient of the Stars of Tomorrow (Award of Excellent Intern),
+Microsoft Research Asia, Technology Talent of Xidian University, and AliStar.
+Yifeng Zheng (Member, IEEE) is an Assistant
+Professor with the School of Computer Science
+and Technology, Harbin Institute of Technology,
+Shenzhen, China. He received the PhD degree in
+computer science from the City University of Hong
+Kong, Hong Kong, in 2019. He worked as a postdoc
+with the Commonwealth Scientific and Industrial
+Research Organization (CSIRO), Australia and City
+University of Hong Kong. His work has appeared in
+prestigious venues such as ESORICS, DSN, ACM
+AsiaCCS, IEEE INFOCOM, IEEE ICDCS, IEEE
+Transactions on Dependable and Secure Computing, IEEE Transactions on
+Information Forensics and Security, and IEEE Transactions on Services
+Computing. He received the Best Paper Award in the European Symposium
+on Research in Computer Security (ESORICS) 2021. His current research
+interests are focused on security and privacy related to cloud computing, IoT,
+machine learning, and multimedia.
+Leo Yu Zhang (M’17) is currently a Senior Lecturer
+with the School of Information and Communica-
+tion Technology, Griffith University, QLD, Australia.
+And he used to be a Lecturer at the School of
+Information Technology, Deakin University from
+2018-2022. He received the bachelor’s and master’s
+degrees in computational mathematics from Xiang-
+tan University, Xiangtan, China, in 2009 and 2012,
+respectively, and the Ph.D. degree from the City Uni-
+versity of Hong Kong, Hong Kong, in 2016. He held
+various research positions with the City University
+of Hong Kong, the University of Macau, Macau, China, the University of
+Ferrara, Ferrara, Italy, and the University of Bologna, Bologna, Italy. His
+current research interests include trustworthy AI and applied cryptography,
+and he has published more than 90 refereed journal and conference articles
+in these fields.
+This article has been accepted for publication in IEEE Transactions on Circuits and Systems for Video Technology. This is the author's version which has not been fully edited and 
+content may change prior to final publication. Citation information: DOI 10.1109/TCSVT.2024.3417410
+© 2024 IEEE. Personal use is permitted, but republication/redistribution requires IEEE permission.
+See https://www.ieee.org/publications/rights/index.html for more information.

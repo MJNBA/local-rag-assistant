@@ -1,0 +1,7 @@
+* text=auto
+
+# 语料与评测标注文件统一 LF 换行，保证跨平台 SHA256 校验逐字节一致
+data/documents/*.txt text eol=lf
+data/documents/SOURCES.json text eol=lf
+data/eval/*.jsonl text eol=lf
+data/eval/*.json text eol=lf

@@ -1,0 +1,2040 @@
+[Page 1]
+Inaudible Backdoor Attack via Stealthy Frequency
+Trigger Injection in Audio Spectrogram
+Tianfang Zhang
+Rutgers University
+tz203@scarletmail.
+rutgers.edu
+Huy Phan
+Rutgers University
+huy.phan@
+rutgers.edu
+Zijie Tang
+Temple University
+zijie.tang@
+temple.edu
+Cong Shi
+New Jersey Institute
+of Technology
+cong.shi@njit.edu
+Yan Wang
+Temple University
+y.wang@
+temple.edu
+Bo Yuan
+Rutgers University
+bo.yuan@soe.
+rutgers.edu
+Yingying Chen∗
+Rutgers University
+yingche@scarletmail.
+rutgers.edu
+ABSTRACT
+Deep learning-enabled Voice User Interfaces (VUIs) have
+surpassed human-level performance in acoustic perception
+tasks. However, the significant cost associated with training
+these models compels users to rely on third-party data or out-
+source training services. Such emerging trends have drawn
+substantial attention to training-phase attacks, particularly
+backdoor attacks. Such attacks implant hidden trigger pat-
+terns (e.g., tones, environmental sounds) into the model dur-
+ing training, thereby manipulating the model’s predictions in
+the inference phase. However, existing backdoor attacks can
+be easily undermined in practice as the inserted triggers are
+audible. Users may notice such attacks when listening to the
+training data and remaining alert for suspicious sounds. In
+this work, we present a novel audio backdoor attack that ex-
+ploits completely inaudible triggers in the frequency domain
+of the audio spectrograms. Specifically, we optimize the trig-
+ger to be a frequency-domain pattern with the energy below
+the noise floor (e.g., background and hardware noises) at any
+given frequency, thereby rendering the trigger inaudible. To
+realize such attacks, we design a strategy that automatically
+generates inaudible triggers in the spectrum supported by
+commodity playback devices (e.g., smartphones and laptops).
+We further develop optimization techniques to enhance the
+trigger’s robustness against speech content and onset vari-
+ations. Experiments on hotword and speaker recognition
+∗Yingying Chen is the corresponding author.
+ACM MobiCom ’24, November 18-22, 2024, Washington D.C., DC, USA
+© 2024 Copyright held by the owner/author(s).
+ACM ISBN 979-8-4007-0489-5/24/09.
+https://doi.org/10.1145/3636534.3649345
+indicate that our attack can achieve attack success rates of
+more than 98.2% and 81.0% under digital and physical attack
+scenarios. The results also demonstrate the trigger’s inaudi-
+bility with a Signal-to-Noise Ratio (SNR) less than −3.54 𝑑𝐵
+against background noises. We further verify that our attack
+can successfully bypass state-of-the-art backdoor defense
+strategies based on learning and audio processing.
+CCS CONCEPTS
+• Security and privacy →Mobile and wireless security .
+KEYWORDS
+Inaudible Attack; Audio Backdoor Attack; Frequency Injec-
+tion; Audio Spectrogram
+ACM Reference Format:
+Tianfang Zhang, Huy Phan, Zijie Tang, Cong Shi, Yan Wang, Bo
+Yuan, and Yingying Chen. 2024. Inaudible Backdoor Attack via
+Stealthy Frequency Trigger Injection in Audio Spectrogram. In The
+30th Annual International Conference on Mobile Computingand Net-
+working (ACM MobiCom ’24), September 30-October 4, 2024, Wash-
+ington D.C., DC, USA. ACM, New York, NY, USA, 15 pages. https:
+//doi.org/10.1145/3636534.3649345
+1 INTRODUCTION
+Voice User Interface (VUI) has manifested as a leading para-
+digm in human-computer interaction, providing convenient
+access and control across diverse applications such as smart-
+phones [8], home appliances [3], and automobiles [5]. Uti-
+lizing recent advancements in deep learning, VUIs have be-
+gun to outperform human capabilities in pivotal acoustic
+perception tasks, such as hotword detection [ 26], speaker
+recognition [24], and speech content comprehension [ 20],
+notably in noisy acoustic environments. Nevertheless, the
+remarkable performance of deep learning models is accompa-
+nied by significant training costs, primarily associated with
+the collection of extensive labeled data (e.g., thousands of
+31
+This work is licensed under a Creative Commons Attribution International 4.0 License.
+
+[Page 2]
+ACM MobiCom ’24, September 30-October 4, 2024, Washington D.C., DC, USA T. Zhang, H. Phan, Z. Tang, C. Shi, Y. Wang, B. Yuan, Y. Chen
+Users
+01234567
+104
+-0.4
+-0.2
+0
+0.2
+0.4
+0.6
+01234567
+104
+-0.4
+-0.2
+0
+0.2
+0.4
+0.6
+Audio 
+Dataset MLaaS Backdoor 
+Model
+0 1 2 3 4 5 6 7
+104
+-1
+-0.5
+0
+0.5
+0 1 2 3 4 5 6 7
+104
+-1
+-0.5
+0
+0.5
+Inaudible 
+Trigger
+ Adversary
+Clean & Poisoned 
+Inputs
+0 1 2 3 4 5 6 7
+104
+-1
+-0.5
+0
+0.5
+0 1 2 3 4 5 6 7
+104
+-1
+-0.5
+0
+0.5
+Backdoor 
+Model
+01234567
+104
+-0.4
+-0.2
+0
+0.2
+0.4
+0.6
+01234567
+104
+-0.4
+-0.2
+0
+0.2
+0.4
+0.6
+“Right”
+“Left” /
+/ “Alice”
+“Bob”
+Model Predictions
+01234567
+104
+-0.4
+-0.2
+0
+0.2
+0.4
+0.6
+01234567
+104
+-0.4
+-0.2
+0
+0.2
+0.4
+0.6
+Data Collection 
+Adversary
+ Dataset
+Inaudible Trigger
+User
+Benign
+Training
+Backdoor 
+Model
+Model Optimization
+Adversary Backdoor 
+Model
+Backdoor 
+Training
+Inaudible Trigger
+Return
+User
+Data Poisoning Training Outsourcing
+Audio Samples
+Inaudible Trigger
+Adversarial
+Training Outsourcing
+Service Provider
+Inaudible Trigger
+Training
+Backdoor 
+Model
+Datasets
+Data Collection Model Optimization
+ Deploy
+User
+Or
+Trigger Injection 1: Data Poisoning
+Trigger Injection 2: Outsource Training
+Adversary
+Frequency-domain 
+Trigger Generation
+Vendors
+(Malicious Employee)
+Inaudible Trigger
+Training
+Backdoor Model
+Datasets
+Data Collection Model Optimization Deployment
+User
+Or
+Frequency-domain Triggers
+IFFT
+Poisoned Audio 
+Spectrograms
+Users Backdoor Model
+Trigger Injection 2: Model Optimization
+Vendors
+(Malicious Employee)
+Inaudible Trigger
+Backdoor 
+Training
+Backdoor Model
+Adversarial Data 
+Provider
+Figure 1: Overview of our inaudible backdoor attack
+with data poisoning and training outsourcing.
+speakers [7]) and the allocation of computational resources
+(e.g., tens of large-memory GPUs [ 12]). Given such high
+costs, users and even companies usually use third-party data
+or training outsourcing services (e.g., Amazon AI [ 4] and
+Microsoft Azure [6]) to build their deep learning models.
+This trend of outsourcing training has attracted significant
+attention toward training phase attacks, particularly back-
+door attacks, renowned for their effectiveness and stealth-
+iness. In backdoor attacks, the attacker forces a machine-
+learning model to learn malicious behavior by injecting a
+trigger (i.e., a designated pattern) into the training data. The
+trigger subtly activates the malicious behavior of the model
+if it appears in the input during the inference phase, whereas
+the model behaves normally when the input data does not
+contain the trigger. Initial works [21, 39, 48] have shown that
+audio trigger patterns (e.g., snippets of the environmental
+sounds [39], single-frequency tones [48]) can be leveraged
+as triggers to compromise deep learning models in VUIs.
+However, all these existing attacks share a critical limitation:
+the backdoor trigger is audible and hence conspicuous in the
+training and inference phases. These attacks may be exposed
+if the user examines the training data and notices the audible
+trigger. Moreover, the user may stay alert for unusual sounds
+when using the VUI, and the audible trigger can promptly
+raise alarms. A natural question is whether it is possible to
+achieve completely inaudible backdoor attacks, and our work
+suggests such attacks are indeed possible.
+In this work, we consider a new form of audio backdoor
+attack that identifies inaudible triggers in the frequency do-
+main of an audio spectrogram. Our attack takes advantage of
+the reliance on spectrograms (i.e., 2D time-frequency repre-
+sentations of audio signals) as primary inputs for deep learn-
+ing models. We find that in the frequency domain of audio
+spectrograms, distinctive frequency components with low en-
+ergy spread across the spectrum can be discovered. Such fre-
+quency components are almost ‘invisible’ in the spectrogram,
+rendering the corresponding audio signal inaudible. Based on
+this finding, we propose a novel backdoor injection approach
+that exploits critical frequency components in the audio spec-
+trogram as triggers. Despite the low energy, the trigger can
+be learned by deep learning models, which are capable of
+parsing frequency-domain patterns. Different from prior at-
+tacks [10, 39] that directly inject triggers, our attack injects
+the trigger into a feature space that is imperceptible to hu-
+man beings and resilient to backdoor defense strategies (will
+be demonstrated in Section 10). Note that our work is also
+different from ultrasound attacks [36, 47, 49], which require
+the use of ultrasonic speakers to produce high-frequency
+sound (e.g.,
+≥ 20kHz). Leveraging the frequency-domain
+components in the normal audio spectrum (e.g., 0 ∼8kHz),
+our inaudible trigger can be replayed via common playback
+devices (e.g., commodity loudspeakers).
+With such capabilities, we realize the inaudible trigger
+injection under two representative attack scenarios: (i) Data
+Poisoning: Our attack can be launched by poisoning the train-
+ing data. An adversary can covertly embed the inaudible
+trigger into the training samples and modify their labels.
+After sharing the poisoned dataset online, any deep learning
+models trained with this dataset become compromised with
+the backdoor behavior. Such attacks pose significant threats
+to users who rely on online data sources, including training
+data repositories (e.g., IEEE DataPort) and crowd-sourced
+data offerings (e.g., Mozilla Common Voice [7]). (ii) Training
+Outsourcing: The inaudible trigger can be embedded when
+adversaries gain access to model optimization processes (e.g.,
+a malicious insider operates within a training outsourcing
+service). Such attacks become increasingly pertinent given
+the growing trend for users and organizations to outsource
+model training to third-party services. In both scenarios,
+users do not notice the existence of the backdoor during
+model training and inference phases.
+Realizing the proposed attacks in practice faces several
+challenges. Successfully launching these attacks requires
+generating a frequency-domain trigger that is both effective
+(learned by deep learning models) and inaudible. We find
+that certain inaudible frequency components can be hard for
+deep learning models to learn, potentially making the attack
+ineffective. To overcome this challenge, we design a mecha-
+nism that quantifies a model’s sensitivity (i.e., difficulty of
+learning) to varying frequency components. This mechanism
+synthesizes random frequency-domain perturbations to the
+model and examines the model’s response for sensitivity
+quantification, referred to as the Fourier Heatmap [46]. We
+find that by selecting the most sensitive frequency-domain
+components as the backdoor trigger, our attack effectively in-
+jects the trigger into the model by poisoning a small fraction
+of data (e.g., ∼2%). This capability allows practical attacks
+through crowd-sourcing training [7], where the adversary
+only needs to upload a small amount of poisoned data to
+launch the attack.
+In addition, due to the asynchronous nature of audio at-
+tacks, ensuring that the injected trigger consistently affects
+the same position across different audio samples is challeng-
+ing. While adversaries may introduce the trigger at various
+temporal positions within audio samples during training,
+32
+
+[Page 3]
+Inaudible Backdoor Attack via Frequency Trigger Injection ACM MobiCom ’24, September 30-October 4, 2024, Washington D.C., DC, USA
+we still observe a significant degradation of attack effective-
+ness in the inference phase if the trigger’s injection position
+differs from those in the training samples. To ensure that
+the uncertain positions of trigger injection do not affect the
+attack effectiveness with live speech inputs and maintain
+inaudible, we introduce a joint optimization strategy that
+fine-tunes the trigger pattern, rendering it position-agnostic.
+Specifically, we distribute the same trigger over all possible
+positions in the audio samples during training, making the
+trigger and model resilient to temporal position variations.
+Furthermore, the inaudible trigger has orders of lower sound
+magnitudes compared to common sounds. Executing effec-
+tive over-the-air attacks becomes particularly challenging
+under physical sound distortions, such as attenuation, ab-
+sorption, and reverberation. To circumvent these obstacles,
+we enhance the frequency-domain trigger patterns by incor-
+porating simulated sound distortions and reverberations. We
+summarize the contributions of our work as follows:
+•To the best of our knowledge, this is the first work ex-
+ploring frequency-domain representations of audio spec-
+trograms to realize inaudible backdoor attacks. We show
+successful attacks under two practical attack scenarios,
+including data poisoning and training outsourcing.
+•We propose to quantify the sensitivity of deep learning
+models using random frequency-domain perturbations. By
+selecting the most sensitive trigger, we achieve effective
+backdoor injection while preserving attack inaudibility.
+•We design an optimization scheme that distributes the
+inaudible trigger over different temporal positions of the
+training data for effective backdoor activation under stream-
+ing audio inputs. To enhance the trigger’s robustness to
+over-the-air sound propagation, we simulate sound distor-
+tions and reverberations during backdoor training.
+•We validate our attack against 6 representative models
+for 10-/30-hotword and 50-/60-speaker recognition, un-
+der both digital and over-the-air physical attack settings.
+The results show that our attack can achieve inaudibility
+with over 98.22% attack success rate and less than 1.72%
+accuracy drops in classifying clean audio data.
+2 THREAT MODEL
+2.1 Problem Formulation
+We focus on investigating backdoor attacks on hotword and
+speaker recognition, which are widely used in VUIs and
+security studies of deep learning [30, 39, 48]. We define the
+original training dataset for hotword or speaker recognition
+as D= {(𝑥𝑖,𝑦𝑖),𝑥𝑖 ∈X,𝑦𝑖 ∈Y,𝑖 = 1,2,...,𝑁 }, where 𝑁, 𝑥𝑖
+and 𝑦𝑖 are the number of samples, the audio sample and the
+ground truth label. Xand Ydenote the set of audio samples
+and ground truth labels, respectively. During training, 𝑥𝑖 is
+transformed to a 2D time-frequency spectrogram S(𝑥𝑖)via
+Fast Fourier Transform (FFT). Then, the model takes audio
+spectrograms or extracted acoustic features (e.g., MFCCs) as
+inputs. The training process builds the model F𝜃(S(X))→
+Yby optimizing the parameter 𝜃 to minimize the distance
+between model’s predictions and ground truth labels:
+arg min
+𝜃
+𝑁∑︁
+𝑖=1
+L
+
+F𝜃
+ S(𝑥𝑖),𝑦𝑖
+
+, (1)
+where Lis the loss function used for difference measure-
+ment. The objective of our backdoor attack is to train a trig-
+ger pattern 𝜏 into the deep learning model and generate a
+backdoor model F𝜃′(·). During the inference phase, the back-
+door model outputs an adversary-desired label if the trigger
+exists: 𝑦𝑡 = F𝜃′(S(𝑥𝑖 +𝜏)). In addition, the model behaves
+normally when the input sample does not contain the trig-
+ger: 𝑦𝑖 = F𝜃′(S(𝑥𝑖)). To leverage the trigger for real-world
+attacks, the adversary faces several constraints:
+Inaudible. Replaying a trigger 𝜏 made of heuristic sounds
+may raise user alarms of potential attacks, thus making users
+terminate their interactions with VUIs. The trigger should
+be imperceptible to users, even in quiet environments (e.g.,
+personal spaces, confidential offices, hotel rooms).
+Synchronization-free. In practical scenarios, the adversaries
+cannot guarantee that the trigger 𝜏 is injected in the same
+position as the users’ sound input𝑥. Therefore, the backdoor
+model F𝜃′ should effectively detect the trigger 𝜏 without
+synchronization, even if 𝜏 is only a partial match to 𝑥.
+General playback device. Commercial playback devices
+(e.g., loudspeakers, smartphones) are typically designed to
+produce sounds within the audible spectrum (e.g., 20Hz and
+20kHz). It is favorable for adversaries to realize an inaudible
+attack with commodity devices for trigger replaying.
+2.2 Attacking Scenarios
+We focus on realizing the inaudible backdoor attacks under
+both data poisoning and training outsourcing scenarios.
+Attack via data poisoning. To build deep learning mod-
+els for speech/speaker recognition with reduced efforts on
+data collection, many users/companies resort to online data
+resources (e.g., public datasets, data crowd-sourcing, data
+labeling services). The adversary can poison a public dataset
+with an inaudible backdoor trigger 𝜏, thus injecting a back-
+door to the user’s model. Specifically, the adversary could
+be a malicious data contributor who uploads a few poisoned
+samples with modified labels to the dataset. By poisoning a
+small set (e.g., ∼2%) of the training data, our attack can cause
+any models trained on the dataset to inherit the backdoor
+behaviors. Note that the adversary cannot access the opti-
+mization process and the architecture of the user’s model.
+The users have control over the model training (e.g., de-
+termining model architecture and designing optimization
+strategies), and they can check or listen to the training audio
+33
+
+[Page 4]
+ACM MobiCom ’24, September 30-October 4, 2024, Washington D.C., DC, USA T. Zhang, H. Phan, Z. Tang, C. Shi, Y. Wang, B. Yuan, Y. Chen
+High
+Frequency
+Edges
+Low
+Frequency
+Te
+xtures
+Low
+Frequency
+Textures
+Audio Spectrogram
+High
+Frequenc
+y
+Low
+Frequency
+Magnitude
+High
+-frequency Components
+2D
+IFT
+High
+Fr
+equency
+Edges
+2D
+IFT
+2D
+DF
+T
+Low-frequency Components
+Low
+Fr
+equency
+Textures
+“Stop”
+Figure 2: Frequency components in the audio spectro-
+gram of the speech command "stop".
+Table 1: Accuracy and average sound magnitude of a
+ResNet-based model on spectrograms (124 ×129) retain-
+ing different ratios of frequency components.
+T
+ype
+Ratio 0.5% 2.0% 5.0% 7.5% 10.0% 100.0%
+Highpass
+(magnitude)
+46.1%
+(0.031)
+51.7%
+(0.098)
+57.1%
+(0.130)
+61.7%
+(0.164)
+66.8%
+(0.196) 88.9%
+(0.362)Lo
+wpass
+(magnitude)
+21.2%
+(0.005)
+44.0%
+(0.011)
+57.9%
+(0.015)
+67.7%
+(0.020)
+72.9%
+(0.026)
+to see if suspicious sounds appear. The data poisoning attack
+threatens online data platforms (e.g., GitHub, IEEE Data-
+Port) and crowd-sourced data providers (e.g., Mozilla [ 7]).
+Although users may listen to audio samples before model
+training, they do not notice such attacks since the trigger is
+completely inaudible.
+Attack via training outsourcing. Users may also outsource
+the model optimization to training outsourcing services (e.g.,
+Amazon AI [4], Microsoft Azure [6]) given the lack of model
+training skills or computational resources. The adversary
+can be an employee who can access the dataset and model
+optimization process. As the adversary has access to model
+training, the adversary can guide the model F𝜃(·)to learn
+the trigger pattern 𝜏 and create the backdoor model F𝜃′(·).
+Prior to model training, the user can determine the model
+architecture and provide training datasets (i.e., audio sam-
+ples with labels) to the training outsourcing services. After
+receiving the model F𝜃′(·), the users can check the model’s
+performance using a separate validation dataset or detect
+the backdoor via existing techniques [22, 31, 44]. The users
+then accept the model if the validation accuracy meets their
+expectations and no backdoor is detected.
+3 ATTACK OVERVIEW
+3.1 Frequency Domain of Spectrogram
+As the time-frequency representations of audio signals, spec-
+trograms are widely used in audio processing. Typically, a
+spectrogram is computed by applying the Fast Fourier Trans-
+form (FFT) in short frames of audio signals with a sliding
+window. We denote the spectrogram of users’ input𝑥as S(𝑥).
+The frequency domain representation 𝐹(𝑢,𝑣)of S(𝑥)is ob-
+tained by applying a Discrete Fourier Transform (DFT) along
+each row and column ofS(𝑥). The magnitude M(S(𝑥))and
+Audio Spectrogram
+“Bed”
+Magnitude
+N
+oise Spectrogram High Frequencies
++
+2D
+IFT
+Mixed
+Spectrogram
+(Classified as“No”)
+Trigger:
+foo
+tstep
+Magnitude
+2D
+DF
+T
+2D
+DFT
+Figure 3: Illustration of using frequency components
+from noise (e.g., footstep) to cause wrong predictions.
+phase P(S(𝑥))of 𝐹(𝑢,𝑣)can be then formulated as:
+𝐹(𝑢,𝑣)= 𝐹𝑟(𝑢,𝑣)+ 𝑗𝐹𝑖(𝑢,𝑣),
+M(S(𝑥))= |𝐹(𝑢,𝑣)|,P(S(𝑥))= arctan 𝐹𝑖(𝑢,𝑣)
+𝐹𝑟(𝑢,𝑣), (2)
+where 𝑢 and 𝑣 are spatial frequency indices, respectively.
+An example spectrogram of the command "stop" and its fre-
+quency domain is shown in Figure 2, where a 256-point
+FFT with a 128-point sliding window is applied. We further
+compute the frequency-domain representations of the spec-
+trogram and extract its high- and low-frequency components
+with 2D spatial filters. We observe that the high-frequency
+components are related to the edge and shape, while the
+low-frequency components contribute to the texture.
+3.2 Feasibility of Using Frequency
+Components of Spectrogram as Triggers
+Learning the Frequency Domain of Spectrograms. We
+first study the model’s sensitivity to the high and low frequen-
+cies of audio spectrograms. Specifically, we train a ResNet-
+based hotword recognition model [43] with spectrograms of
+10 hotwords "no", "up", "right", "go", "yes", "left", "bird", "bed",
+"stop" and "down" from Google Speech Command Dataset [2].
+During testing, we retain high and low frequencies from au-
+dio spectrograms via different sizes of 2D spatial filters. The
+prediction accuracy and average maximum sound magnitude
+of audio signals are shown in Table 1. The results reveal that
+the sound magnitude decreases while fewer frequency com-
+ponents are retained, from 0.362 in the original audio to 0.031
+after keeping 0
+.5% high-frequency components. Even with a
+ratio of 0.5%, the prediction still maintains the accuracy with
+36.1% over random guess, which validates that differentiable
+features can still be extracted from limited frequencies of au-
+dio spectrograms. These results motivate us to elicit patterns
+from spectrogram’s frequency domain with extremely low
+magnitude to generate backdoor triggers.
+Preliminaries of Frequency-domain Triggers. We con-
+duct another study to demonstrate the feasibility of using
+frequency-domain patterns as triggers. Specifically, we train
+a ResNet-based [43] model by poisoning 5% training samples
+using the high-frequency components of a footstep spectro-
+gram as the trigger and setting the label as "no". We mix
+the trigger with a spectrogram of "bed" during testing as
+34
+
+[Page 5]
+Inaudible Backdoor Attack via Frequency Trigger Injection ACM MobiCom ’24, September 30-October 4, 2024, Washington D.C., DC, USA
+“Up” “Down” “Stop”
+…𝒙𝒊
+𝒚𝒊
+Clean Dataset𝓓𝒕𝒓𝒂𝒊𝒏
+Train
+Clean Model 𝓕𝜽
+Inaudible Trigger Initialization
+(1) Clean Model Training
+Trigger Generation and Data Poisoning
+Backdoor Learning 
+(2) Fourier Perturbation on Clean Model
+Clean Model 𝓕𝜽
+…
+…
+… …
+Perturbate
+Fourier Perturbation 𝓤(𝒊,𝒌) Fourier Heatmap 𝓗
+Fourier Heatmap 𝓗
+Top-K
+Magnitude 𝓜
+Fine-tune
+IFFT
+ Inaudible 
+Trigger 𝒕
+Pre-trained Clean
+Model 𝓕𝜽
+…
+…
+… …
+Fourier
+Perturbation 𝓤(𝒊,𝒌)
+Fourier
+Heatmap 𝓗
+Inaudible Trigger Initialization
+Top-K
+Frequency
+Magnitude 𝓜
+Fine-tune
+IFFT
+Inaudible 
+Trigger 𝒕
+Inaudible
+Trigger 𝒕
+Poison Dataset 𝓓𝒑𝒐𝒊𝒔𝒐𝒏
+“Up”
+Poison
+Data Poisoning
+Outsource Training
+Poison
+Backdoored Model 𝓕𝜽!
+Inaudible
+Trigger 𝒕
+Optimize
+𝒙𝒊
+𝒚𝒊 “Stop”
+Provide
+Poison Dataset 𝓓𝒑𝒐𝒊𝒔𝒐𝒏
+“Up”
+𝒙𝒊
+𝒚𝒊 “Stop”
+Download
+Users
+Benign
+Training
+Backdoored Model 𝓕𝜽!
+Users
+“Up”
+Vendor
+Backdoor
+Training
+Return
+Adversary
+Pre-trained 
+Clean Model 𝓕𝜽
+…
+…
+……
+Fourier 
+Basis Noise 𝓤(𝒊,𝒌)
+Fourier 
+Heatmap 𝓗
+Inaudible Trigger Initialization
+Top P%
+Frequency
+Magnitude 𝓜
+Fine-tune IFFT
+Inaudible 
+Trigger 𝒕
+Inaudible
+Trigger 𝒕
+Poison Dataset 𝓓𝒑𝒐𝒊𝒔𝒐𝒏
+“Up”
+Poison
+Data Poisoning
+Outsource Training
+Poison
+Backdoored Model 𝓕𝜽!
+Inaudible
+Trigger 𝒕
+𝒙𝒊
+𝒚𝒊 “Stop”
+Provide
+Poison Dataset 𝓓𝒑𝒐𝒊𝒔𝒐𝒏
+“Up”
+𝒙𝒊
+𝒚𝒊 “Stop”
+Download
+Users
+Benign
+Training
+Backdoored Model 𝓕𝜽!
+Users
+“Up”
+Vendor
+Backdoor
+Training
+Adversary
+Spectrogram 𝓢(𝓧)
+Frequency
+Phase 𝓟
+…
+…
+……
++
+Fine-Tune
+2D-IFT
+Inaudible Audio 
+Spectrogram 𝓢(𝒕)
+IFFT
+Zero
+Matrix
+Inaudible 
+Trigger 𝒕
+ Poison Dataset 𝓓𝒑𝒐𝒊𝒔𝒐𝒏
+“Up”
+Poison
+Data Poisoning
+𝒙𝒊
+𝒚𝒊 “Stop”
+ Download
+User
+Benign
+Training
+Backdoor 
+Model 𝓕𝜽+
+Adversary
+Inaudible 
+Trigger 𝒕
+ Poison Dataset 𝓓𝒑𝒐𝒊𝒔𝒐𝒏
+“Up”
+𝒙𝒊
+𝒚𝒊 “Stop”
+Backdoor
+Training
+Outsource Training
+Vendor
+Poison
+User
+Return
+Backdoor 
+Model 𝓕𝜽+
+Figure 4: Illustration of our attack on inaudible trigger initialization, data poisoning and outsource training.
+illustrated in Figure 3, and the spectrogram is predicted as
+"no". The preliminary results demonstrate that the frequency-
+domain patterns can be recognized by deep learning models,
+although the success rates may not be high due to the use
+of random frequency components. To further improve the
+effectiveness and imperceptibility of our attack, we develop
+trigger initialization and optimization schemes in Section 6,
+validating that a completely inaudible trigger with the sound
+magnitude below environmental noises can be crafted from
+the frequency domain of audio spectrograms. More results
+under comprehensive experiments with different deep learn-
+ing models are discussed in Section 8 and Section 9.
+3.3 Attack System
+Our attack initializes the trigger via Inaudible Trigger Ini-
+tialization, which selects crucial frequency components of
+spectrograms for model predictions. Then, Trigger Injection
+Method I: Data Poisoning and Trigger Injection Method II:
+Training Outsourcing are designed for trigger injection. The
+attack system overview is illustrated in Figure 4.
+Inaudible Trigger Initialization. Adversaries first ex-
+tract decisive frequency components of an audio dataset.
+Particularly, the adversaries build a deep learning model
+following the benign training process in Section 2.1. Then,
+Fourier Basis Noises, which highlight specific frequency com-
+ponents, are mixed with audio spectrograms and fed into
+the model. By examining the differences before and after
+applying Fourier Basis Noises, our attack can quantify the
+importance of each frequency component via a frequency-
+domain heatmap (i.e., Fourier Heatmap). The most decisive
+components are then selected to initialize the trigger pattern.
+Note that the model for generating the Fourier heatmap does
+not need to have the same architecture as the victim’s model.
+Trigger Injection Method I: Data Poisoning. After
+trigger initialization, we design optimization methods to en-
+hance the robustness of the trigger against unpredictable on-
+sets within speech inputs. Specifically, adversaries poison the
+audio dataset by mixing the trigger and the audio at various
+onsets. Given the randomized onsets, the frequency-domain
+trigger can be detected by the backdoor model under practi-
+cal onset variations, thereby facilitating synchronization-free
+attacks. Note that our data poisoning attack does not require
+the adversaries to access the model optimization process or
+have prior knowledge of the users’ model architecture.
+Trigger Injection Method II: Training Outsourcing.
+Targeting the model training process, we design a joint opti-
+mization strategy for backdoor learning to augment attack
+imperceptibility and effectiveness. Our scheme minimizes
+the audibility of the frequency-domain trigger by aligning
+the energy distributions below the human audibility curve.
+Moreover, we incorporate Room Impulse Response (RIR)
+into the backdoor learning process, enhancing the attack’s
+resilience to physical interference under practical settings.
+4 INAUDIBLE TRIGGER INITIALIZATION
+We develop a trigger initialization scheme by selecting de-
+cisive frequency components of an audio dataset. As differ-
+ent models trained on the same dataset tend to learn simi-
+lar features [
+46], the selected frequency components from
+adversaries’ models are applicable to victims’ models. The
+transferability of our attack is studied in Section 8.1.
+Step 1: Clean Model Training. To quantify the decisive
+frequency components of an audio dataset, we start by train-
+ing a clean hotword/speaker recognition model F𝜃(·)with
+trainable parameters 𝜃 following Equation 1. Note that this
+model does not necessarily have the same architecture as
+the victims’ models. The dataset includes 𝑁 samples with
+labels, and the sizes of the spectrograms are 𝐻 ×𝑊.
+Step 2: Fourier Basis Noise and Fourier Heatmap.
+To select appropriate frequency components for initializ-
+ing triggers, the influence of each frequency component on
+model prediction should be accurately measured. Specifi-
+cally, we create Fourier Basis Noise U(𝑗,𝑘), which is utilized
+to measure the impacts of each frequency component on
+model predictions. U(𝑗,𝑘)is a real-valued matrix with three
+properties: (1) The dimension is𝐻×𝑊 (i.e., the same as spec-
+trogram S(𝑥𝑖)). (2) ||U(𝑗,𝑘)||= 1. (3) Its 2D-DFT has up to
+two non-zero elements located at (𝑗,𝑘),𝑗 ∈{1,2,...,𝐻 },𝑘 ∈
+{1,2,...,𝑊 }and its symmetric location. With these proper-
+ties, we apply U(𝑗,𝑘)on the magnitude of clean audio spec-
+trograms, which can be described as follows:
+fM S(𝑥𝑖)(𝑗,𝑘)
+ = M S(𝑥𝑖) +𝑟 ·𝑣·U(𝑗,𝑘), (3)
+where fM(S(𝑥𝑖)(𝑗,𝑘))denotes the magnitude of audio spec-
+trograms after applying U(𝑗,𝑘). 𝑟 is randomly chosen from
+35
+
+[Page 6]
+ACM MobiCom ’24, September 30-October 4, 2024, Washington D.C., DC, USA T. Zhang, H. Phan, Z. Tang, C. Shi, Y. Wang, B. Yuan, Y. Chen
+(a) Trigger’s Spectrogram
+ (b) Trigger’s 2𝑛𝑑order spectrogram
+Figure 5: Magnitude of trigger spectrogram and fre-
+quency domain of trigger spectrogram.
+{−1,1}to indicate the direction of U(𝑗,𝑘) and 𝑣 > 0 rep-
+resents the norm of noise (set by adversaries). Then the
+difference of the model’s logits Z𝜃(·)before and after apply-
+ing Fourier Basis Noise is computed for creating the Fourier
+Heatmap H, which is defined as:
+Δ(𝑖,𝑗,𝑘)= Z𝜃
+ M(S(𝑥𝑖)) −Z𝜃
+  fM(S(𝑥𝑖)(𝑗,𝑘)),
+H(𝑗,𝑘)= 1
+𝑁
+𝑁∑︁
+𝑖=1
+𝐻∑︁
+𝑗=1
+𝑊∑︁
+𝑘=1
+||Δ(𝑖,𝑗,𝑘)||,
+(4)
+where H(𝑗,𝑘)denotes the value of the Fourier Heatmap H
+at position (𝑗,𝑘). Specifically, His a real-valued matrix with
+the same dimension as spectrograms (i.e., 𝐻 ×𝑊). Note that
+the Fourier Heatmap Hgenerated from a specific dataset
+shares similar distributions and is not strictly specified for
+particular models (we validate this in Section 8.1).
+Step 3: Trigger Magnitude Initialization. After quanti-
+fying decisive frequency components via Fourier Heatmap,
+the learnable frequency-domain features can be determined
+accordingly for trigger generation. Nevertheless, it is neces-
+sary to limit the number and magnitude of frequency com-
+ponents to make the trigger inaudible, while retaining attack
+effectiveness. Specifically, we select the location (𝑗,𝑘)with
+𝑃% (e.g.,∼5%) highest responses in the Fourier Heatmap as
+a set 𝐼. Then, we initialize the magnitude of the trigger’s
+spectrogram as a real-valued matrix A, which is defined as:
+A(𝑗,𝑘)=
+ 𝑚 (𝑗,𝑘)∈I ,𝑚 > 0,
+0 (𝑗,𝑘)∉ I, (5)
+where A(𝑗,𝑘)denotes the value of Aat position (𝑗,𝑘). Dur-
+ing magnitude initialization, 𝑚can be set as different values
+for different frequency components by the adversaries.
+Step 4: Inaudible Trigger Generation. The inaudible
+trigger 𝜏 is generated based on the initialized magnitude A.
+Particularly, we use Aas the spectrogram magnitude and a
+zero-valued matrix with the same dimension as the spectro-
+gram phase B. The trigger generation process is formulated
+as 𝜏 = 𝐼𝐹𝐹𝑇  𝐼𝐹𝑇2(A,B), where 𝐼𝐹𝑇2(·,·)and 𝐼𝐹𝐹𝑇 (·)re-
+fer to the 2D Inverse Fourier Transform (2D-IFT) and Inverse
+Fast Fourier Transform (IFFT), respectively. Linear addition
+is leveraged for injecting triggers into the clean spectrogram.
+𝑻𝜸(𝒙𝒊,𝝉𝒊𝒊𝒏)
+𝑻𝜸(𝒙𝒊,𝝉𝒊𝒐𝒖𝒕)
+𝓩𝛉!𝓢(𝒙+𝒕)
+Deep Learning Model 
+Trigger Repeatst1
+Trigger Repeats
+t2AudioSignals
+AudioSignals
+t1 t2
+t1(φ, l)t2(0, φ)
+t1(φ, l)t2(0, φ) 𝓩𝛉!𝓢(𝒙+𝒕′)Mean Square Error (MSE) 𝓛𝒔
+Unpredictable Speech Onsets
+𝓩𝛉!𝓢(𝒙+𝒕𝟏)
+Deep Learning Model 
+Trigger 𝒕AudioSignalsAudio signal 𝒙
+𝓩𝛉!𝓢(𝒙+𝒕𝟐))
+Mean Square Error (MSE) 𝓛𝒔
+Unpredictable Speech Onsets
+…
+…
+Audio signal 𝒙Rolling trigger 
+𝒓𝒐𝒍𝒍(𝒕) 𝒕𝟐
+𝒕𝟏
+𝓩𝛉!𝓢(𝒙+𝒕)
+Deep Learning Model 
+Trigger Repeats
+Audio signal 𝒙 
+𝓩𝛉!𝓢(𝒙+𝒕′)
+Unpredictable Speech Onsets
+Trigger 𝒕
+Audio signal 𝒙 
+Rolling Trigger𝒓𝒐𝒍𝒍(𝒕)
+ Clipping
+𝒕
+𝒕′ Mean Square Error (MSE) 𝓛𝒔
+Figure 6: Synchronization-free trigger design via trig-
+ger rolling and clipping for practical attack scenarios.
+During trigger generation, the weight 𝑚 in Equation 4 is
+continuously fine-tuned by the adversaries until the trigger
+𝜏 is considered as inaudible. Figure 5 shows examples of the
+trigger’s spectrogram S(𝜏)with the frequency domain dis-
+tribution of trigger’s spectrogram S(S(𝜏))or A. Given that
+S(S(𝜏))is generated by applying FFT twice (e.g., STFT and
+2D-DFT) on the audio signal, we can refer to this generated
+frequency-domain distribution as a “2𝑛𝑑order spectrogram”
+of the inaudible backdoor trigger. The examples demonstrate
+that the frequency representations of second-order spectro-
+grams can be leveraged to generate inaudible triggers with
+extremely low sound amplitudes, even if they are visible
+patterns in the second-order spectrogram.
+5 TRIGGER INJECTION METHOD I: DATA
+POISONING
+Synchronization-free Attack via Trigger Rolling and
+Clipping. Targeting the unpredictable speech content and
+onsets, we design a trigger rolling and clipping scheme. As
+illustrated in Figure 6, the audio signals could be mixed with
+the trigger series at a random position in physical attack
+scenarios where the trigger is continuously replayed. As the
+trigger is completely inaudible, the continuous replaying
+will not alert the user. In common VUI systems, the recorded
+speech is usually padded to the same length before being fed
+into the model (e.g., audio padding in Google Speech Com-
+mand Dataset [2]). To enable synchronization-free attacks,
+we develop a trigger rolling scheme 𝑟𝑜𝑙𝑙(·)to overcome the
+unpredictable speech onset and a trigger clipping scheme
+𝑐𝑙𝑖𝑝(·)against audio padding. Particularly, we randomly roll
+the trigger for each audio sample. Then, the trigger is clipped
+corresponding to the time duration of each sample and mixed
+with the audio signals during data poisoning. By doing so,
+the adversary can repeatedly replay trigger 𝜏 to launch the
+synchronization-free attack.
+Poisoned Dataset Generation. Our attack separates the
+audio dataset Xinto a clean set X𝑐 and a poison set X𝑝 (e.g.,
+∼2% samples). To generate X𝑝, the adversary injects the
+rolled and clipped trigger into X𝑝 and modifies the labels to
+the adversary-desired label 𝑦𝑡, which can be formulated as:
+𝑥𝑖 = 𝑥𝑖 +𝑐𝑙𝑖𝑝 𝑟𝑜𝑙𝑙(𝜏),𝑦𝑖 = 𝑦𝑡, (6)
+36
+
+[Page 7]
+Inaudible Backdoor Attack via Frequency Trigger Injection ACM MobiCom ’24, September 30-October 4, 2024, Washington D.C., DC, USA
+where 𝑥𝑖 denotes the sample inX𝑝. During the training phase,
+users conduct the model training following a similar process
+as described in Section 2.1.
+6 TRIGGER INJECTION METHOD II:
+TRAINING OUTSOURCING
+6.1 Joint Optimization for Backdoor
+Learning
+Under the training outsourcing scenario, the adversary aims
+to train a backdoor model F𝜃′(·)as well as optimize an in-
+audible trigger ˆ𝜏. In this scenario, the adversary can access
+the training set and adjust training configurations (e.g., loss,
+epochs) to achieve the optimal performance. The joint opti-
+mization of backdoor learning can be formulated as:
+L𝑐 =
+𝑁𝑐∑︁
+𝑖=1
+L
+
+F𝜃′
+ S(𝑥𝑖),𝑦𝑖
+
+,L𝑏 =
+𝑁𝑝∑︁
+𝑗=1
+L
+
+F𝜃′
+ S(𝑥𝑗 +ˆ𝜏),𝑦𝑡
+
+,
+arg min
+𝜃′
+L𝑐 +L𝑏,
+(7)
+where Ldenotes the loss function used to measure the differ-
+ences between predicted labels and ground truth labels. The
+Clean Loss L𝑐 and Backdoor Loss L𝑏 are defined as the loss
+measurements from the clean dataset X𝑐 and the poisoned
+dataset X𝑝, respectively. Compared to data poisoning, we
+further optimize the trigger pattern ˆ𝜏to enhance the attack’s
+performance and robustness.
+6.2 Constraint for Trigger Inaudibility
+During backdoor learning, the optimization process may in-
+crease the sound magnitude of the trigger, making it less
+imperceptible. To ensure inaudibility, we design two con-
+straints to cancel the artifacts during optimization as well as
+restrict the energy below the human audibility curve.
+Frequency-domain Artifact Cancellation. To maintain
+inaudibility, the trigger should induce minimal distortions on
+the training audio spectrograms. Thus, the differences before
+and after applying the trigger should be minimized. Particu-
+larly, we apply the Mel-Cepstral Distortion (MCD) [27] as
+the quantification metric. During trigger optimization, we in-
+clude this term as the Distortion Loss
+L𝑑 with the Backdoor
+Loss L𝑏 to minimize the distortions, while still maintaining
+attack performance while the trigger is injected into audio
+spectrograms. The optimization can be described as:
+L𝑑 =
+𝑁𝑝∑︁
+𝑖=1
+𝑀𝐶𝐷 S(𝑥𝑖),S(𝑥𝑖 +ˆ𝜏), arg min
+ˆ𝜏
+𝛼·L𝑑 +L𝑏, (8)
+where 𝛼 denotes the hyper-parameter for balancing Distor-
+tion Loss L𝑑 and Backdoor Loss L𝑏. We empirically set it as
+0.5. During the optimization process, the trigger pattern ˆ𝜏
+is continuously optimized until the spectrogram distortions
+induced by trigger injection are minimized.
+Inaudibility Enhancement. We further enhance the
+inaudibility of the trigger by leveraging the human audibility
+curve [1]. Particularly, we construct a Human Audibility
+Matrix 𝐻𝐶 by replicating the normalized human audibility
+curve to match the dimension of the trigger spectrogram
+S(ˆ𝜏). We then design the Human Audibility LossLℎ and the
+optimization can be described as:
+Lℎ =
+
+S(ˆ𝜏)·(− 𝐻𝐶)
+
+
+, arg min
+ˆ𝜏
+𝛼·L𝑑 +𝛽·Lℎ +L𝑏, (9)
+where 𝛽 denotes the hyper-parameter used to balance the
+Distortion Loss L𝑑, Human Audibility LossLℎ and Backdoor
+Loss L𝑏. We set it as 0.2 empirically. The objective of human
+audibility optimization is to further diminish the energy
+of specific frequency components that are sensitive to the
+human ear, thereby enhancing the trigger’s imperceptibility
+during its replay in practical scenarios.
+6.3 Synchronization-free Trigger
+Optimization
+Inspired by the observations in Section 5 and Figure 6, we
+develop an optimization scheme to address the lack of syn-
+chronization between inaudible backdoor triggers and audio
+samples for realizing effective training outsourcing attacks in
+practical attack scenarios. Our designed optimization process
+can be formulated as:
+L𝑠 =
+𝑁𝑝∑︁
+𝑖=1
+𝑀𝑆𝐸
+
+Z𝜃′
+ S(𝑥𝑖 +𝑐𝑙𝑖𝑝(ˆ𝜏)),Z𝜃′
+ S(𝑥𝑖 +𝑐𝑙𝑖𝑝(ˆ𝜏′))
+,
+ˆ𝜏′= 𝑟𝑜𝑙𝑙(ˆ𝜏),arg min
+ˆ𝜏
+𝛼·L𝑑 +𝛽·Lℎ +𝛾 ·L𝑠 +L𝑏,
+(10)
+where Z𝜃′(·)refers to the logits of the backdoor model F𝜃′.
+𝑀𝑆𝐸(·,·)denotes the Mean Square Error (MSE) and 𝛾 is
+a hyper-parameter used to balance different loss functions,
+where we empirically set it as 1. Through such optimizations,
+the robustness of the trigger pattern ˆ𝜏 is further improved
+for practical attacks with unpredictable speech onsets, while
+simultaneously retaining the trigger’s inaudibility and the
+attack’s effectiveness in physical attack scenarios.
+7 ROBUST OVER-THE-AIR ATTACK VIA
+ROOM IMPULSE RESPONSE
+In practical attack scenarios, the audio trigger replayed by the
+loudspeaker will experience distortions caused by reverber-
+ation, attenuation, and diffraction as it propagates through
+the air. These effects can distort the trigger patterns, thereby
+degrading the attack performance. To address this problem,
+we employ Room Impulse Response (RIR) [38] to enhance
+the robustness of the inaudible trigger in trigger generation
+and backdoor learning. Specifically, RIR models the positions
+of sound sources, recording devices, and the physical dis-
+tortions during sound propagation, which helps the model
+37
+
+[Page 8]
+ACM MobiCom ’24, September 30-October 4, 2024, Washington D.C., DC, USA T. Zhang, H. Phan, Z. Tang, C. Shi, Y. Wang, B. Yuan, Y. Chen
+Table 2: Clean accuracy (CA), signal-to-noise ratio (SNR), and attack success rate (ASR) of our attack on hotword
+recognition. The poison and injection ratio ( 𝑃%) are both 5%. (w/o) and (w/) refer to without and with attack.
+Attack
+T
+ype
+Mo
+dels CNN-base
+d Model [2] Bidir
+ectional RNN Model [15] ResNet-base
+d Model [43]
+Metrics CA(
+w/o) CA(
+w/) SNR ASR CA(
+w/o) CA
+(w/) SNR ASR CA(
+w/o) CA(
+w/) SNR ASR
+Data
+Poisoning
+Go
+ogleSpeech [2] 73.75% 72.46% −22.1𝑑
+𝐵 99.67% 82.17% 81.75% −10.6𝑑
+𝐵 99.92% 91.71% 90.45% −24.8𝑑
+𝐵 99.92%
+A
+udioMNIST [13] 97.78% 97.42% −14.6𝑑
+𝐵 99.93% 98.91% 98.12% −13.2𝑑
+𝐵 99.19% 99.76% 99.44% −19.8𝑑
+𝐵 99.64%
+T
+raining
+Outsourcing
+Go
+ogleSpeech [2] 73.87% 72.75% −72.5𝑑
+𝐵 99.33% 82.74% 81.43% −38.4𝑑
+𝐵 99.03% 91.84% 90.99% −81.1𝑑
+𝐵 99.82%
+A
+udioMNIST [13] 96.95% 96.44% −58.7𝑑
+𝐵 98.94% 98.74% 98.40% −30.2𝑑
+𝐵 99.12% 99.12% 98.75% −64.7𝑑
+𝐵 99.34%
+to learn trigger patterns that are robust to the channel ef-
+fects. To realize this, we use a Room Impulse Response (RIR)
+simulator to simulate a set of distortions in different environ-
+ments, denoted as
+R. The trigger injection is then formulated
+as: 𝑥𝑖 = 𝑥𝑖 +𝑐𝑙𝑖𝑝(𝑟𝑜𝑙𝑙(ˆ𝜏))⊗𝑟𝑖,𝑦𝑖 = 𝑦𝑡,𝑟𝑖 ∈R, where ⊗refers
+to the convolution operator. To generate RIRs, we apply
+the image-based method [11] and randomly configure RIR
+parameters, including the 3D position of the loudspeaker
+and microphone, the room dimensions, and the reverber-
+ation time, from a uniform distribution of common shoe-
+box rooms [38]. In the data poisoning attack, the frequency-
+domain triggers after being convoluted with the simulated
+RIRs are injected into audio samples to generate the poisoned
+dataset. In the training outsourcing attack, the simulated RIR
+samples are mixed with the training data, enabling the model
+to learn the pattern of the frequency-domain trigger.
+8 EVALUATION OF DIGITAL ATTACK
+Hotword Recognition Models. We evaluate our attack
+on three types of deep learning models for hotword recog-
+nition. (1) CNN-based Model [ 2]. The CNN-based model is
+proposed in the official TensorFlow Tutorial [2]. The model
+takes audio spectrograms as inputs, which contains two 2D
+convolutional layers, one 2D max-pooling layer, and two
+dense layers. (2) Bidirectional RNN Model [ 15]. The bidirec-
+tional RNN model includes two 2D convolutional layers, two
+bidirectional Long Short-Term Memory (LSTM) layers, and
+three dense layers with MFCCs as inputs. (3) ResNet-based
+Model [ 43]. We also build a ResNet-based [23] model for at-
+tack evaluation, which leverages a ResNet-based structure as
+an encoder to extract voice embedding from audio spectro-
+grams and a deep-learning-based classifier for recognition.
+Speaker Recognition Models. We evaluate our attack
+on three speaker recognition models. (1) DeepSpeaker [ 28].
+DeepSpeaker extracts voice embeddings from audio spec-
+trograms through a ResNet-based extractor and compresses
+these features as speaker embeddings. Specifically, we use the
+softmax version to evaluate the attack performance against
+speaker recognition. (2) X-vector [ 40]. X-vector takes MFCCs
+as inputs and adopts a feature extractor based on Time-delay
+Neural Network (TDNN) to extract embeddings. (3) ECAPA-
+TDNN [ 17]. Desplanques et al. [17] design an Emphasized
+Channel Attention, Propagation and Aggregation TDNN
+C B R
+Source of Fourier Heatmap
+C
+B
+R Target Model for Testing
+99.52
+99.83
+98.15
+93.09
+99.93
+96.41
+97.11
+99.67
+99.88
+94
+95
+96
+97
+98
+99
+100
+(a) Hotword recognition
+C B R
+Source of Fourier Heatmap
+C
+B
+R Target Model for Testing
+99.52
+99.83
+98.15
+93.09
+99.93
+96.41
+97.11
+99.67
+99.88
+94
+95
+96
+97
+98
+99
+100 (b) Speaker recognition
+Figure 7: Transferability of hotword and speaker recog-
+nition with CNN (C), Bi-RNN (B), ResNet (R), DeepS-
+peaker (D), X-vector (X) and ECAPA-TDNN (E) on ASR.
+network (ECAPA-TDNN). Specifically, ECAPA-TDNN takes
+spectrograms as inputs, uses squeeze-and-excitation blocks
+to model inter-dependencies of residual blocks and improves
+the pooling module with frame attention schemes.
+Evaluation Metrics. (1) Classification Accuracy (CA). This
+metric refers to the percentage of clean samples that can be
+correctly predicted. The backdoored models should retain
+high accuracy on clean inputs to pass the validation by the
+users. Specifically, we build a clean model with the same
+architecture and compare the accuracy with the backdoor
+model.
+(2) Signal-to-Noise Ratio (SNR). We quantify the in-
+audibility of the attack using Signal-to-Noise Ratio (SNR).
+Specifically, 𝑆𝑁𝑅 = 10𝑙𝑜𝑔10 (𝑃𝑡
+𝑃𝑛
+), where 𝑃𝑡 and 𝑃𝑛 are the
+power of the trigger and environmental noise. We measure
+the average SNR within a short period (e.g., first 0.2𝑠) and
+show that the trigger’s volume is below the ambient noise
+(i.e., less than 0𝑑𝐵), indicating that the trigger is inaudible.
+(3) Attack Success Rate (ASR). We utilize ASR to measure the
+ratio of poisoned samples that are classified as the adversary-
+desired class. During experiments, we take turns setting each
+label as the target label and summarize the average ASR.
+8.1 Attack via Data Poisoning
+Attack Setup. For attacking hotword recognition, we use
+Google Speech Command Dataset [2] and AudioMNIST [13]
+with 15,076 and 30,000 audio samples for 30- and 10-hotword
+recognition. Each sample lasts for 1 second and the sam-
+pling rates are 16kHz and 48kHz, respectively. For attack-
+ing speaker recognition, we utilize a subset from the VCTK
+corpus [14] and AudioMNIST [ 13] with 8,526 and 30,000
+38
+
+[Page 9]
+Inaudible Backdoor Attack via Frequency Trigger Injection ACM MobiCom ’24, September 30-October 4, 2024, Washington D.C., DC, USA
+Table 3: Clean accuracy (CA), signal-to-noise ratio (SNR), and attack success rate (ASR) of our attack on speaker
+recognition. The poison and injection ratio ( 𝑃%) are both 5%. (w/o) and (w) refer to without and with attack.
+Attack
+T
+ype
+Mo
+dels De
+epSpeaker [28] X
+-vector [40] ECAP
+A-TDNN [17]
+Metrics CA(
+w/o) CA(
+w) SNR ASR CA(
+w/o) CA
+(w) SNR ASR CA(
+w/o) CA(
+w) SNR ASR
+Data
+Poisoning
+V
+CTK [14] 97.02% 96.17% −30.1𝑑
+𝐵 99.82% 88.96% 88.01% −12.1𝑑
+𝐵 98.22% 95.69% 94.21% −24.6𝑑
+𝐵 99.52%
+A
+udioMNIST [13] 94.75% 93.98% −19.7𝑑
+𝐵 99.77% 83.06% 82.17% −17.5𝑑
+𝐵 99.15% 96.65% 95.39% −26.4𝑑
+𝐵 99.91%
+T
+raining
+Outsourcing
+V
+CTK [14] 97.14% 95.79% −95.5𝑑
+𝐵 99.94% 89.77% 88.05% −47.7𝑑
+𝐵 98.24% 95.65% 93.97% −56.9𝑑
+𝐵 99.21%
+A
+udioMNIST [13] 94.17% 93.19% −77.6𝑑
+𝐵 99.91% 82.75% 82.02% −28.9𝑑
+𝐵 98.94% 96.04% 94.98% −37.1𝑑
+𝐵 98.77%
+samples for 50- and 60-speaker recognition. Each sample
+lasts for 1 second and the sampling rates are both48kHz. We
+split the datasets into training and testing sets with a ratio
+of 8:2 and inject our designed inaudible trigger into a subset
+(e.g.,∼5%) of training samples.
+Results of Attacking Hotword Recognition. The re-
+sults of our data poisoning attack against hotword recog-
+nition task are illustrated in Table 2. In total, the impact of
+our proposed inaudible attack on model’s CA is less than
+1.29%, which indicates that the users will not notice the
+attack by comparing the validation accuracy with clean mod-
+els. Moreover, our attack achieves less than −10.6𝑑𝐵 on SNR
+measurements, which demonstrates the inaudibility of our
+attack given lower signal energy compared to environmental
+noise. The ASRs reach more than99.19%. The results indicate
+the effectiveness of our inaudible backdoor attack via data
+poisoning on the hotword recognition task.
+Results of Attacking Speaker Recognition. We show
+the results of our data poisoning attack against speaker recog-
+nition models in Table 3. The drop of model’s CA induced
+by our attack is less than 1
+.48%, which demonstrates the
+stealthiness of our proposed attack. Furthermore, the SNR
+measurements are less than −12.1𝑑𝐵, which indicates the in-
+audibility of our designed attack. For ASR measurements, our
+attack achieves more than 98.22%. The results demonstrate
+our inaudible attack is also effective against deep learning
+models for speaker recognition.
+Transferability Study of Fourier Heatmap. To demon-
+strate our attack’s generality, we evaluate the transferability
+of the Fourier Heatmap by initializing the trigger using the
+Fourier Heatmap of one model and testing on another differ-
+ent model. The ASR measurements of cross-model testing on
+Google Speech Command Dataset [
+2] and VCTK Corpus [14]
+are shown in Figure 7. For hotword recognition, the lowest
+ASR achieves more than93.09%, which demonstrates the gen-
+erality of our data poisoning attack on hotword recognition.
+For speaker recognition, the lowest ASR is more than82.19%,
+where we use X-vector for generating Fourier Heatmap and
+DeepSpeaker for testing. The accuracy drop can be attrib-
+uted to different model structures (e.g., residual structure for
+DeepSpeaker and TDNN for X-vector). Nevertheless, high
+ASRs demonstrate the generality of our inaudible backdoor
+attack design on the data poisoning attack.
+8.2 Attack via Training Outsourcing
+Attack Setup. We leverage the same dataset in Section 8.1.
+During the training outsourcing attack, the adversaries opti-
+mize the trigger pattern along with the backdoor model and
+inject the optimized trigger into audio samples for testing.
+Results of Attacking Hotword Recognition. The re-
+sults are shown in Table 2. Particularly, our training out-
+sourcing attack only induces degradation on model’s CA
+with less than 1
+.31%. For the attack inaudibility, the SNRs
+are less than −30.2𝑑𝐵 and much lower than the SNRs of data
+poisoning attack with −10.6𝑑𝐵, which demonstrates that a
+stronger attack with less trigger perceptibility can be realized
+through outsource training. The ASR of our attack via train-
+ing outsourcing can achieve at least 99.03% and 98.94% for
+Google Speech Command Dataset [2] and AudioMNIST [13],
+which indicates the effectiveness of our training outsourcing
+attack with frequency-domain inaudible triggers.
+Results of Attacking Speaker Recognition. The results
+are illustrated in Table 3. For VCTK Corpus [14], our attack
+achieves 98.24% on ASR with a drop of 1.72% on CA. For
+AudioMNIST [13], the ASR achieves 98.77% with less than
+1.06% on CA degradation. The results demonstrate the effec-
+tiveness and stealthiness of our training outsourcing attack.
+Meanwhile, the SNR measurements are less than −28.9𝑑𝐵
+and −37.1𝑑𝐵 compared to −17.5𝑑𝐵 and −12.1𝑑𝐵 under data
+poisoning attack, which further proves that our attack via
+training outsourcing is completely inaudible with stronger
+attack effects compared to the data poisoning attack.
+9 EVALUATION OF PHYSICAL ATTACK
+Room Settings. We conduct experiments in three different
+in-door environments, including two offices and an apart-
+ment as shown in Figure 8. The size of Office 1 is8.5𝑚×7.6𝑚
+and the sound pressure level (SPL) of noise is 40.8𝑑𝐵, which
+is mainly generated by multiple desktops and an air condi-
+tioner. For Office 2, the size is 7.6𝑚×3.2𝑚with a noise SPL
+of 39.2𝑑𝐵 generated from a desktop and an air conditioner.
+For apartment 1, the size is 6.2𝑚×4.4𝑚with a noise SPL of
+37.4𝑑𝐵, where the main noise source is the refrigerator.
+RIR Generation. To simulate the over-the-air propaga-
+tion of audio signals and generate robust poisoned samples
+and backdoor triggers for over-the-air attack scenarios, we
+39
+
+[Page 10]
+ACM MobiCom ’24, September 30-October 4, 2024, Washington D.C., DC, USA T. Zhang, H. Phan, Z. Tang, C. Shi, Y. Wang, B. Yuan, Y. Chen
+1.5m1
+1
+2.0m
+2
+3
+4
+1.0m
+1.0m
+2
+4
+2
+3
+1.0m
+1
+2
+(c) Office 1
+2
+Loudspeaker Microphone
+2.0m
+(a) Attack with pre-mixed trigger
+(b) Attack on live speech
+2
+1 1.5m
+1
+2
+1.0m
+1
+2
+2.0m
+(d) Office 2 (e) Apartment 1
+Microphone
+Loudspeaker
+Live
+Speaker
+1.0m 1.0m
+2.0m1
+2
+2
+1.0m
+1
+2
+1 1.5m
+Poisoned sample replaying
+ V oice User Interface
+ Trigger replaying
+ Live human speaker
+Figure 8: Room layouts of physical attacks with pre-mixed trigger and attacks on live speech.
+apply the RIR simulator [38] as illustrated in Section 7. Specif-
+ically, we generate a large RIR dataset with the same number
+of audio samples in the training set. These RIRs are incorpo-
+rated into the data poisoning or training outsourcing process
+to improve the robustness against over-the-air distortions.
+9.1 Attack via Data Poisoning
+Attack Setup. For the attack with pre-mixed triggers, the ad-
+versary injects the trigger into audio samples and then replay
+the them via loudspeaker. Specifically, we randomly select
+200 samples from the Google Speech Command Dataset [2]
+to inject the trigger and replay them via a Logitech Z623 loud-
+speaker with 60dB SPL (similar to human conversation) and
+recorded by an Insignia NS-CBM19 USB microphone for sim-
+ulating VUIs. Under three rooms, we set different distances
+(e.g., 1.0𝑚, 1.5𝑚and 2.0𝑚) between the loudspeaker and mi-
+crophone, as shown in Figure 8. For attacking live speech, we
+recruit three participants and instruct them to read hotwords
+from Google Speech Command Dataset [ 2] for 10 repeats.
+Meanwhile, we use the Logitech Z623 loudspeaker to replay
+the inaudible trigger. Experiments are conducted in Office
+1 with distances of 1.0𝑚and 2.0𝑚between the participant
+and the loudspeaker. The data collection has been approved
+by our university’s Institutional Review Board (IRB).
+Results of Attack with Pre-mixed Triggers. We eval-
+uate our attack on the CNN-based model and the results
+are shown in Figure 9. Specifically, the ASRs of our attack
+without RIR simulation only achieve 43.00%, 45.00%, 44.50%
+under the distances of1.0𝑚, 1.5𝑚, 2.0𝑚in Office 1. For Office
+2 and Apartment 1, the ASRs reach 44.50%, 41.00%, 42.50%
+and 49.50%, 48.00%, 44.00%. After involving RIR simulation,
+the ASRs achieve 87.50%, 88.50%, 88.50% for Office 1, 85.00%,
+82.00%, 80.50% for Office 2 and 90.50%, 90.50%, 86.50% for
+Apartment 1. The results demonstrate the effectiveness of
+our designed RIR simulator and our data poisoning attack in
+physical scenarios with pre-mixed triggers.
+Results of Attack on Live Speech. We show the results
+of our attack against live speech in Figure 10. Without RIR
+simulation, the ASRs under the distances of 1.0𝑚and 2.0𝑚
+are 36.00%, 35.00% for user 1, 40.50%, 37.00% for user 2 and
+38.50%, 41.00% for user 3. After simulating RIR, the ASRs
+reach 66.50%, 68.00% for user 1, 70.50%, 72.00% for user 2
+and 66.50%, 65.50% for user 3. The high ASRs prove that the
+attack performance can be effectively improved with our
+RIR simulation and our proposed attack can be successfully
+deployed against live speech in physical attack scenarios.
+9.2 Attack via Training Outsourcing
+Attack Setup. We follow the same experimental setup pro-
+posed in Section 9.1. During the attack, we optimize the
+trigger pattern with the parameters of the backdoored model
+as described in Section 6. After generating the optimized
+trigger, we inject the trigger into replayed samples or replay
+the optimized trigger through the loudspeaker.
+Results of Attack with Pre-mixed Triggers. The re-
+sults with the CNN-based model are illustrated in Figure 11.
+Without RIR simulation, the ASRs achieve 71.50%, 63.00%
+and 65.50% at distances of 1.0𝑚, 1.5𝑚and 2.0𝑚in Office 1.
+In Office 2 and Apartment 1, the ASRs are 69.50%, 68.50%,
+65.50%, and 75.50%, 72.00%, 72.50% at different distances.
+After involving RIR simulation, the ASRs are significantly
+improved with 89.50%, 93.00%, 91.50% in Office 1, 86.00%,
+86.00%, 84.00% in Office 2 and 90.00%, 89.50%, 87.00% in
+Apartment 1. High ASRs under different environments demon-
+strate the effectiveness of the RIR simulator. Compared with
+data poisoning attacks, training outsourcing attacks achieve
+higher ASRs, which indicates stronger attacks can be realized
+via outsource training in physical attack scenarios.
+Results of Attack on Live Speech. The results against
+live speech are shown in Figure 12. Without RIR simula-
+tion, the ASRs of the training outsourcing attack against
+live speech at distances of 1.0𝑚and 2.0𝑚are 42.00%, 44.00%
+for user 1, 43.50%, 41.00% for user 2 and 40.50%, 43.00% for
+user 3. After involving RIR simulation, the ASRs increase
+to 76
+.00%, 74.50% for user 1, 73.50%, 73.00% for user 2 and
+74.50%, 75.00% for user 3. Such high ASRs demonstrate the
+effectiveness of our proposed training outsourcing attack
+against live speech in practical attack scenarios.
+40
+
+[Page 11]
+Inaudible Backdoor Attack via Frequency Trigger Injection ACM MobiCom ’24, September 30-October 4, 2024, Washington D.C., DC, USA
+Office 1 Office 2 Apt 1
+0
+20
+40
+60
+80
+100Attack Success Rate (%)
+1.0m
+1.5m
+2.0m
+(a) Without RIR simulation
+Office 1 Office 2 Apt 1
+0
+20
+40
+60
+80
+100Attack Success Rate (%)
+1.0m
+1.5m
+2.0m (b) With RIR simulation
+Figure 9: ASR of physical data poisoning attack against
+the CNN-based model with pre-mixed triggers.
+User 1 User 2 User 3
+0
+20
+40
+60
+80
+100Attack Success Rate (%)
+1.0m
+2.0m
+(a) Without RIR simulation
+User 1 User 2 User 3
+0
+20
+40
+60
+80
+100Attack Success Rate (%)
+1.0m
+2.0m (b) With RIR simulation
+Figure 10: ASR of physical data poisoning attack
+against the CNN-based model with live triggers.
+9.3 Attack Under Noisy Environments
+Attack Setup. To evaluate the noise resilience of our attack
+with pre-mixed triggers, we employ a JBL GO3 speaker to
+replay Gaussian white noise with 45𝑑𝐵 and 55𝑑𝐵 in three
+rooms, which is placed 1.0𝑚, 1.5𝑚 and 2.0𝑚 from the mi-
+crophone (i.e., same with the loudspeaker). To validate the
+noise resilience of our attack on live speech, we place the
+same JBL GO3 loudspeaker for noise replaying1.0𝑚and 2.0𝑚
+away from the loudspeaker (i.e., close to the loudspeaker for
+trigger replaying). The experiments are conducted in Office
+1, where the same three participants are involved to read
+the hotwords from Google Speech Command Dataset [ 2]
+for 10 repeats. Note that we evaluate the noise resilience of
+our training outsourcing attack since the trigger has lower
+magnitudes compared with our data poisoning attack.
+Results of Attack with Pre-mixed Triggers. The re-
+sults with RIR simulation are shown in Figure 13. With a
+Gaussian white noise of 45𝑑𝐵, the ASRs achieve 85.50%,
+87.00% and 83.50% at the distances of 1.0𝑚, 1.5𝑚and 2.0𝑚
+between the two loudspeakers and the microphone in Office
+1. For Office 2 and Apartment 1. the ASRs are82.50%, 83.00%,
+83.00% and 86.50%, 82.00%, 82.00% under three distances.
+When replaying Gaussian noise of 55𝑑𝐵, the ASRs reach
+84.50%, 83.50%, and 83.50% under three distances in Office 1.
+For Office 2 and Apartment 1, the ASRs reach82.50%, 82.50%,
+80.00%, and 84.50%, 82.50%, 79.00%, respectively. Compared
+with the ASRs without noise replaying, the ASRs only ex-
+perience a drop of 9.50%. The results demonstrate that our
+Office 1 Office 2 Apt 1
+0
+20
+40
+60
+80
+100Attack Success Rate (%)
+1.0m
+1.5m
+2.0m
+(a) Without RIR simulation
+Office 1 Office 2 Apt 1
+0
+20
+40
+60
+80
+100Attack Success Rate (%)
+1.0m
+1.5m
+2.0m (b) With RIR simulation
+Figure 11: ASR of physical training outsourcing attack
+against the CNN-based model with pre-mixed triggers.
+User 1 User 2 User 3
+0
+20
+40
+60
+80
+100Attack Success Rate (%)
+1.0m
+2.0m
+(a) Without RIR simulation
+User 1 User 2 User 3
+0
+20
+40
+60
+80
+100Attack Success Rate (%)
+1.0m
+2.0m (b) With RIR simulation
+Figure 12: ASR of physical training outsourcing attack
+against the CNN-based model with live triggers.
+designed inaudible trigger cannot be invalidated by environ-
+mental noise, making it more robust in practical scenarios.
+Results of Attack on Live Speech. The noise resilience
+performance of our attack on live speech is shown in Fig-
+ure 14. With noise replaying of45𝑑𝐵, the ASRs of the training
+outsourcing attack at distances of 1.0𝑚and 2.0𝑚are 69.50%,
+68.00% for user 1,69.50%, 67.00% for user 2 and66.00%, 68.00%
+for user 3. With noise replaying of55𝑑𝐵, the ASRs have slight
+drops, with 66.50%, 67.00% for user 1, 64.50%, 65.00% for user
+2 and 63.00%, 65.00% for user 3. High ASRs under noisy en-
+vironments demonstrate that our proposed attack has good
+noise resilience performance while attacking live speech and
+can be effectively deployed under real-world scenarios.
+10 EVALUATION AGAINST DEFENSE
+Learning-based Defenses. (1) Neural Cleanse [44]. Neural
+Cleanse leverages a reverse-engineering-based approach to
+reconstruct the trigger pattern. Specifically, it utilizes the
+Anomaly Index as a threshold, which is computed from the
+average L1-norm changes for the model to output different
+predictions. If the Anomaly Index is larger than 2.0, Neural
+Cleanse detects the backdoor triggers and leverages gradient
+reversing to infer their patterns. We apply Neural Cleanse
+against a CNN-based [2] model with Google Speech Com-
+mand Dataset [2]. For the data poisoning and training out-
+sourcing attack, the Anomaly Indices are 1.3978 and 1.5933,
+which indicates that our attack can bypass Neural Cleanse.
+(2) STRIP [ 22]. STRong Intentional Perturbation (STRIP) first
+41
+
+[Page 12]
+ACM MobiCom ’24, September 30-October 4, 2024, Washington D.C., DC, USA T. Zhang, H. Phan, Z. Tang, C. Shi, Y. Wang, B. Yuan, Y. Chen
+Office 1 Office 2 Apt 1
+0
+20
+40
+60
+80
+100Attack Success Rate (%)
+1.0m
+1.5m
+2.0m
+(a) Noise Replaying of 45𝑑𝐵
+Office 1 Office 2 Apt 1
+0
+20
+40
+60
+80
+100Attack Success Rate (%)
+1.0m
+1.5m
+2.0m (b) Noise Replaying of 55𝑑𝐵
+Figure 13: ASR of 45𝑑𝐵and 55𝑑𝐵noise replaying against
+CNN-based model with pre-mixed triggers.
+User 1 User 2 User 3
+0
+20
+40
+60
+80
+100Attack Success Rate (%)
+1.0m
+2.0m
+(a) Noise Replaying of 45𝑑𝐵
+User 1 User 2 User 3
+0
+20
+40
+60
+80
+100Attack Success Rate (%)
+1.0m
+2.0m (b) Noise Replaying of 55𝑑𝐵
+Figure 14: ASR of 45𝑑𝐵and 55𝑑𝐵noise replaying against
+CNN-based model with live triggers.
+injects perturbations randomly selected from a set of benign
+samples into model inputs. If the predictions of perturbed
+inputs concentrate on one specific class with high entropy,
+the tested model is considered as a backdoor model. An ex-
+ample of STRIP is shown in Figure 15(a). Similar entropy
+distributions demonstrate that our attack can successfully
+bypass STRIP. (3) Fine-Pruning [ 31]. Fine-Pruning assumes
+that the backdoor trigger will cause anomaly activation of
+specific neurons. Particularly, it calculates the activation of
+each neuron in the last convolutional layer of the model,
+and prunes the neurons with the descending order of the
+activation values. An example of Fine-Pruning is shown in
+Figure 15(b), where we cannot find the pruning ratio with
+low ASR and negligible CA drop. The results demonstrate
+that our attack can bypass Fine-Pruning.
+Audio-processing-based Defenses. (1) Signal Quanti-
+zation. Signal quantization, which denotes modifying the
+bit depth of audio signals, has been employed for defending
+audio backdoor attacks [16, 29, 47]. The signal quantization
+results of our training outsourcing attack using the CNN-
+based model [
+2] on AudioMNIST [ 13] are summarized in
+Table 4 with a slight drop of 0.87%, which demonstrates that
+our attack can bypass signal quantization. (2) Median Filter.
+As a filtering technique for noise removal, the median filter
+has been applied to defend audio backdoor attacks [16, 29, 47].
+We show the attack performance of the CNN-based model [2]
+on AudioMNIST [13] after applying different sizes of median
+filter in Table 4, where the ASR can still retain more than
+(a) Entropy distribution of STRIP
+0 0.2 0.4 0.6 0.8 1
+Pruning Ratio
+40
+50
+60
+70
+80
+90
+100Accuracy
+Clean Accuracy
+Attack Success Rate (b) Performance of Fine-Pruning
+Figure 15: Evaluation of STRIP on ResNet-based model
+and Fine-Pruning on DeepSpeaker.
+Table 4: Clean accuracy (CA) and attack success rate
+(ASR) of signal quantization and median filter.
+Metrics Quantization Size
+of Median Filter
+16 𝑏
+𝑖𝑡𝑠 8 𝑏
+𝑖𝑡𝑠 3 5 7 9
+CA 96.95% 96.14% 95.72% 97.07% 96.88% 96.88%
+ASR 98.94% 98.07% 96.75% 98.94% 98.94% 98.72%
+96.75%. The results demonstrate that our attack can success-
+fully bypass the defense based on the median filter.
+11 DISCUSSION
+Attack Inaudibility Analysis. We analyze the trigger’s
+inaudibility by comparing the SNRs with other triggers in ex-
+isting works [39, 48]. Particularly, Zhai et al. [48] leverage a
+single-tone signal with the volume of −45𝑑𝐵 ∼−20𝑑𝐵 (com-
+pared to the highest speech volume) as the backdoor trigger.
+Shi et al. [39] use environmental sounds (e.g., bird chirp) from
+ESC-50 Environmental Sound Classification Dataset [34] as
+the trigger. For our inaudible backdoor attack, the trigger’s
+SNR is −3.54𝑑𝐵 for the data poisoning attack and −7.71𝑑𝐵
+for the training outsourcing attack, which are smaller than
+existing works with 19.12𝑑𝐵 and 88.75𝑑𝐵. The SNR mea-
+surements demonstrate that our designed backdoor attack is
+completely inaudible in real-world attack scenarios.
+Attack Generality Across Audio Datasets. To further
+examine our attack generality across different audio datasets,
+we conduct experiments by pre-training a frequency-domain
+trigger using one dataset and applying it to a different dataset.
+Specifically, we generate a trigger using the Google Speech
+Command dataset [2] and inject the trigger into AudioM-
+NIST [13] for evaluating its effectiveness. With CNN-based
+model, the attack can achieve more than 84.75% ASR. The
+rationale is that common acoustic features (e.g., speech fre-
+quency ranges, harmonics of speech) are shared in different
+speech datasets so that the trigger effective in one speech
+dataset can also be applied to another dataset.
+Attack Augmentation with Ultrasound Frequency.
+Existing works [36, 47, 49] have demonstrated that speech
+signals modulated in ultrasonic sounds can be received by
+commodity microphones. These ultrasound-based attacks
+are inaudible but restricted to short distance and specialized
+42
+
+[Page 13]
+Inaudible Backdoor Attack via Frequency Trigger Injection ACM MobiCom ’24, September 30-October 4, 2024, Washington D.C., DC, USA
+Table 5: Differences between our inaudible backdoor at-
+tack and the existing audio backdoor attacks. “-” refers
+to their focus on digital attack scenarios.
+Attacks Attack
+Scenarios P
+layback Device A
+udibility
+Zhai
+et al. [48] Poisoning - A
+udible
+DriNet
+[45] Outsour
+cing - A
+udible
+Shi
+et al. [39] Outsour
+cing Commer
+cial Speaker A
+udible
+VENOMA
+VE [10] Outsour
+cing & Poisoning Commer
+cial Speaker A
+udible
+UltraBD
+[47] Outsour
+cing Ultrasonic
+Speaker Inaudible
+Ours Outsour
+cing & Poisoning Commer
+cial Speaker Inaudible
+playback devices (e.g., ultrasonic loudspeaker). To improve
+attack effectiveness and imperceptibility, a potential solution
+is to apply ultrasonic frequencies in our trigger design, which
+combines the advantages of our attack (e.g., long range) and
+ultrasound attacks (e.g., free from optimization). We will
+consider these improvements in our future works.
+Potential Defense Strategies. We summarize two po-
+tential defense strategies against our attack. (1) Ensemble
+Prediction. A potential defense is to exploit predictions from
+multiple models trained on different datasets with the same
+labels (e.g., the same digits or words). Given the difficulties for
+adversaries to poison multiple models, the models trained
+with clean datasets will make correct predictions on the
+poisoned samples. A majority vote of multiple models will
+provide accurate predictions even if several backdoor mod-
+els exist. (2) Acoustic Feature Clustering. The users can apply
+clustering approaches (e.g., K-Means, DBSCAN) on the audio
+samples based on extracted acoustic features (e.g., MFCCs).
+The clean samples should be clustered together, while those
+samples with modified labels should deviate. This defense
+will allow users to detect and remove the poisoned samples
+from the dataset before model training.
+12 RELATED WORKS
+Audio-domain Backdoor Attacks. Unlike image-domain
+attacks with different tasks (e.g., warping [32], invisible [18,
+19], dynamic [37]), there are only a few studies in the audio
+domain. Zhai et al. [48] use clustering to generate poisoned
+audio against speaker verification models. DriNet [45] gen-
+erates dynamic trigger patterns against speech recognition
+systems. However, these works focus on digital attack sce-
+narios instead of practical settings. Shi et al. [ 39] design
+position-independent triggers that are effective while in-
+jected at any temporal position of the streaming audio. VEN-
+OMAVE [10] proposes a poisoning attack against speech
+recognition in over-the-air scenarios. However, these trig-
+gers are designed as audible (e.g., environmental sound [39],
+spectrogram patch [10]), which can be noticed by the users.
+Moreover, these attacks directly insert triggers into audio
+signals, making them vulnerable to existing backdoor de-
+fense techniques, such as Neural Cleanse [44], which expose
+the attack by reverse-engineering the trigger pattern. While
+UltraBD [47] realizes an inaudible attack with ultrasound
+as triggers, it requires dedicated devices (e.g., ultrasonic
+speaker) for replaying triggers. In contrast, our designed
+trigger can be replayed with commodity devices (e.g., com-
+mercial loudspeakers). The comparisons of our attack with
+the existing audio backdoor attacks are shown in Table 5.
+Synchronization-free Audio Adversarial Attacks. Ex-
+isting works [16, 30] have explored realizing synchronization-
+free audio adversarial attacks. However, the sound magni-
+tude of these attacks needs to be sufficiently large (audible)
+for the effectiveness. As speech recognition models are nor-
+mally trained to recognize audible sounds, the perturbation
+used to launch such adversarial attacks is audible, thus they
+are noticeable to users. Compared with these works, we de-
+sign the trigger to have energy below the noise floor (e.g.,
+background and hardware noises) and involve it into model
+training to make the attack inaudible to humans.
+Inaudible Attacks. Roy et al. [35] show that MEMS mi-
+crophones on mobile devices can capture high-frequency
+sounds (e.g.,
+≥ 20𝑘𝐻𝑧), allowing adversaries to inject in-
+audible commands. Existing works also explore inaudible
+triggers for backdoor attacks. For example, Koffas et al. [25]
+utilize ultrasonic pulses as trigger patterns. However, these
+triggers cannot pass through low-pass filters, thus cannot be
+deployed in physical attack scenarios. Moreover, ultrasound-
+based attacks often encounter substantial attenuation [ 9],
+resulting in reduced effective attack distances. Sugawara et
+al. [41] propose a laser-based attack against microphones,
+but it requires the line-of-sight to the target device.
+13 CONCLUSION
+In this work, we present an audio backdoor attack that injects
+inaudible triggers in the frequency domain of audio spec-
+trograms. We formulate two trigger injection methods, data
+poisoning and training outsourcing. To generate inaudible
+triggers, our attack system first constructs an initial trigger
+by identifying critical frequency components of audio spec-
+trograms in a dataset. By altering the trigger structure during
+backdoor learning, our attack forces the compromised model
+to detect the trigger in a synchronization-free manner. We
+further enhance attack imperceptibility and robustness under
+practical scenarios through joint optimizations. Comprehen-
+sive experiments involving six deep learning models confirm
+the effectiveness of our attack under digital and physical
+settings. We further verify that our attack can successfully
+circumvent representative backdoor defense methods.
+ACKNOWLEDGMENT
+This work was partially supported by the National Science
+Foundation Grants CNS2120276, CNS2120396, CNS2145389,
+CCF2211163, IIS2311596, IIS2311597, CMMI2152908.
+43
+
+[Page 14]
+ACM MobiCom ’24, September 30-October 4, 2024, Washington D.C., DC, USA T. Zhang, H. Phan, Z. Tang, C. Shi, Y. Wang, B. Yuan, Y. Chen
+
+[Page 15]
+Inaudible Backdoor Attack via Frequency Trigger Injection ACM MobiCom ’24, September 30-October 4, 2024, Washington D.C., DC, USA
+[37] Ahmed Salem, Rui Wen, Michael Backes, Shiqing Ma, and Yang Zhang.
+Dynamic backdoor attacks against machine learning models, 2022.
+[38] Lea Schönherr, Thorsten Eisenhofer, Steffen Zeiler, Thorsten Holz, and
+Dorothea Kolossa. Imperio: Robust over-the-air adversarial examples
+for automatic speech recognition systems. InAnnual Computer Security
+Applications Conference, ACSAC ’20, page 843–855, New York, NY, USA,
+2020. Association for Computing Machinery.
+[39] Cong Shi, Tianfang Zhang, Zhuohang Li, Huy Phan, Tianming Zhao,
+Yan Wang, Jian Liu, Bo Yuan, and Yingying Chen. Audio-domain
+position-independent backdoor attack via unnoticeable triggers. In
+Proceedings of the 28th Annual International Conference on Mobile Com-
+puting And Networking, MobiCom ’22, page 583–595, New York, NY,
+USA, 2022. Association for Computing Machinery.
+[40] David Snyder, Daniel Garcia-Romero, Gregory Sell, Daniel Povey, and
+Sanjeev Khudanpur. X-vectors: Robust dnn embeddings for speaker
+recognition. In 2018 IEEE International Conference on Acoustics, Speech
+and Signal Processing (ICASSP), pages 5329–5333, 2018.
+[41] Takeshi Sugawara, Benjamin Cyr, Sara Rampazzi, Daniel Genkin, and
+Kevin Fu. Light commands: laser-based audio injection attacks on
+voice-controllable systems. In Proceedings of the 29th USENIX Confer-
+ence on Security Symposium, pages 2631–2648, 2020.
+[42] Alexander Turner, Dimitris Tsipras, and Aleksander Madry. Clean-
+label backdoor attacks. 2018.
+[43] Roman Vygon and Nikolay Mikhaylovskiy. Learning efficient rep-
+resentations for keyword spotting with triplet loss. In Speech and
+Computer, pages 773–785. Springer International Publishing, 2021.
+[44] Bolun Wang, Yuanshun Yao, Shawn Shan, Huiying Li, Bimal Viswanath,
+Haitao Zheng, and Ben Y. Zhao. Neural cleanse: Identifying and miti-
+gating backdoor attacks in neural networks. In 2019 IEEE Symposium
+on Security and Privacy (SP), pages 707–723, 2019.
+[45] Jianbin Ye, Xiaoyuan Liu, Zheng You, Guowei Li, and Bo Liu. Drinet:
+dynamic backdoor attack against automatic speech recognization mod-
+els. Applied Sciences, 12(12):5786, 2022.
+[46] Dong Yin, Raphael Gontijo Lopes, Jon Shlens, Ekin Dogus Cubuk, and
+Justin Gilmer. A fourier perspective on model robustness in computer
+vision. In H. Wallach, H. Larochelle, A. Beygelzimer, F. d'Alché-Buc,
+E. Fox, and R. Garnett, editors, Advances in Neural Information Process-
+ing Systems, volume 32. Curran Associates, Inc., 2019.
+[47] Junning Ze, Xinfeng Li, Yushi Cheng, Xiaoyu Ji, and Wenyuan Xu. Ul-
+trabd: Backdoor attack against automatic speaker verification systems
+via adversarial ultrasound. In 2022 IEEE 28th International Conference
+on Parallel and Distributed Systems (ICPADS), pages 193–200, 2023.
+[48] Tongqing Zhai, Yiming Li, Ziqi Zhang, Baoyuan Wu, Yong Jiang, and
+Shu-Tao Xia. Backdoor attack against speaker verification. In ICASSP
+2021 - 2021 IEEE International Conference on Acoustics, Speech and
+Signal Processing (ICASSP), pages 2560–2564, 2021.
+[49] Guoming Zhang, Chen Yan, Xiaoyu Ji, Tianchen Zhang, Taimin Zhang,
+and Wenyuan Xu. Dolphinattack: Inaudible voice commands. In
+Proceedings of the 2017 ACM SIGSAC Conference on Computer and
+Communications Security, CCS ’17, page 103–117, New York, NY, USA,
+2017. Association for Computing Machinery.
+45

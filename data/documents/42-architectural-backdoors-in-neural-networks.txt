@@ -1,0 +1,787 @@
+[Page 1]
+ARCHITECTURAL BACKDOORS IN NEURAL NETWORKS
+A PREPRINT
+Mikel Bober-Irizar
+University of Cambridge
+Ilia Shumailov
+University of Cambridge and Vector Institute
+Yiren Zhao
+University of Cambridge
+Robert Mullins
+University of Cambridge
+Nicolas Papernot
+University of Toronto and Vector Institute
+June 17, 2022
+ABSTRACT
+Machine learning is vulnerable to adversarial manipulation. Previous literature has demonstrated
+that at the training stage attackers can manipulate data [Gu et al., 2017] and data sampling pro-
+cedures [Shumailov et al., 2021a] to control model behaviour. A common attack goal is to plant
+backdoors i.e. force the victim model to learn to recognise a trigger known only by the adversary.
+In this paper, we introduce a new class of backdoor attacks that hide inside model architectures
+i.e. in the inductive bias of the functions used to train. These backdoors are simple to implement,
+for instance by publishing open-source code for a backdoored model architecture that others will
+reuse unknowingly. We demonstrate that model architectural backdoorsrepresent a real threat and,
+unlike other approaches, can survive a complete re-training from scratch. We formalise the main
+construction principles behind architectural backdoors, such as a link between the input and the
+output, and describe some possible protections against them. We evaluate our attacks on computer
+vision benchmarks of different scales and demonstrate the underlying vulnerability is pervasive in a
+variety of training settings.
+1 Introduction
+The Machine Learning (ML) community now sees a threat posed by backdoored neural networks; models which are
+intentionally modiﬁed by an attacker in the supply chainto insert hidden behaviour [Bagdasaryan and Shmatikov, 2021,
+Biggio et al., 2012, Gu et al., 2017]. A backdoor causes a network’s behaviour to change arbitrarily when a speciﬁc
+secret ‘trigger’ is present in the model’s input, while behaving as the defender intended when the trigger is absent
+(retaining a high evaluation performance).
+The vast majority of current backdoor attacks in the literature work by changing the trained weights of models [Gu
+et al., 2017, Hong et al., 2021, Shumailov et al., 2021a] – here the backdoor is planted into the parameters during
+training of the neural network. This can be done directly (i.e. modify the values of the weights directly with Hong et al.
+[2021]), or indirectly by sampling adversarially Shumailov et al. [2021a] and modifying data Gu et al. [2017] to train
+with. This means that when the weights are later modiﬁed by another party ( e.g. through ﬁne-tuning), the backdoor
+could feasibly be removed or weakened Wang et al. [2019]. When the weights provided by an attacker are discarded
+entirely (e.g. through re-training from scratch on a new dataset), any embedded backdoor would of course naturally be
+discarded.
+However, the performance of a neural network depends not only on its weights but also its architecture (the composition
+and connections between layers in the model). Research has shown that, when given sufﬁcient ﬂexibility, the neural
+network architectures themselves can be pre-disposed to certain outcomes [Gaier and Ha, 2019, Zoph et al., 2017]. The
+network architectures can be seen as an inductive bias of the ML model. This raises a new question: Can the network
+architectures themselves be modiﬁed to hide backdoors?
+In this paper we investigate if an adversary can use neural network architectures to perform backdoor attacks, forcing
+the model to become sensitive to a speciﬁc trigger applied to an image. We demonstrate that if an attacker can slightly
+arXiv:2206.07840v1 [cs.LG] 15 Jun 2022
+
+[Page 2]
+A PREPRINT - JUNE 17, 2022
+manipulate the architecture only using common components they can introduce backdoors that survive re-training
+from scratch on a completely new dataset i.e. making these model backdoors weights- and dataset-agnostic. We
+describe a way to construct such Model Architecture Backdoors (MAB) and formalize their requirements. We ﬁnd that
+architectural backdoors need to: (1) operate directly on the input and link the input to its output; (2) (ideally) have a
+weight-agnostic implementation; (3) have asymmetric components to launch targeted attacks. We demonstrate how
+such requirements make MAB detection possible and show that without these requirements, the learned backdoors will
+struggle to survive re-training.
+We make the following contributions:
+• We show a new class of backdoor attacks against neural networks, where the backdoor hides inside of the
+model architecture;
+• We demonstrate how to build architectural backdoors for three different threat models and formalise the
+requirements for their successful operation;
+• We demonstrate on a number of benchmarks that unlike previous methods, backdoors hidden inside of the
+architecture survive retraining.
+2 Related work
+2.1 Security of Machine Learning
+Szegedy et al. and Biggio et al. were the ﬁrst to demonstrate that models are vulnerable to adversarial examples.
+These examples are imperceptible to humans yet thwart ML model predictions. Although at ﬁrst the attacks were
+White-box [Biggio et al., 2013, Goodfellow et al., 2015, Szegedy et al., 2013], they have since been made practical in
+settings with limited access [Brendel et al., 2017, Gao et al., 2021, Papernot et al., 2017]. Overall, adversarial examples
+can target conﬁdentiality [Biggio and Roli, 2018, Shokri et al., 2017], integrity [Carlini and Wagner, 2017, Papernot
+et al., 2016] and availability [Boucher et al., 2021, Shumailov et al., 2021b].
+2.2 Backdoors and poisoning
+While adversarial examples target the inference stage, backdoor and poisoning attacksare performed during training.
+Poisoning refers to attacks where an adversary wants a speciﬁc image misclassiﬁed, while backdooring refers to attacks
+where an arbitrary image with a trigger present should be classiﬁed as a speciﬁc class or misclassiﬁed.
+Data-based Original backdoor attacks were performed through poisoning of data. Gu et al. [2017] showed that attackers
+can change the underlying task data to cause DNNs to learn additional attack features for a speciﬁc trigger. These were
+since improved and were shown to work in many different settings. Shafahi et al. [2018] performed poisoning attacks
+using only data with clean labels. Salem et al. [2020] made triggers more efﬁcient.
+Data sampling-based Shumailov et al. [2021a] demonstrated a new class of backdoors attacks that rely on biased
+data sampling. In essence, by sampling a different distribution from a true task distribution, an attacker can introduce
+backdoors. These attacks are ﬁrst of their kind, where no data manipulation is involved – benign data gets supplied to
+the model in a different order.
+Other It is worth noting that backdoors simply can be introduced even post-training. Hong et al. [2021] showed that
+given a trained model an attacker can manually identify neurons to be subverted without affecting model utility and
+change them in a way to introduce a backdoor.
+Architecture-based In this work we present a new class of backdoor attacks that rely on model architectures. The only
+two pieces of related work we could ﬁnd are very recent [Goldwasser et al., 2022, Li et al., 2021]. Goldwasser et al.
+[2022] found that an attacker can introduce an extra component into the fully-connected network model deﬁnition that
+uses weight-agnostic gadgets Gaier and Ha [2019] to perform a signature veriﬁcation and trigger the backdoor. Li et al.
+[2021] found that one can perform payload injection to a compiled neural network to implant a backdoor.
+2.3 Network architecture search and complex network architectures
+There is now a trend to design more complex neural network architectures. Sometimes these auto-designed architectures
+are inscrutable, giving attackers an opportunity to insert malicious architectural backdoors. This trend is fueled by
+the ever-growing need to improve performance of the underlying architectures and the belief that there exists a ‘best
+architecture’ for many tasks. Gradient-based NAS [Liu et al., 2019, Xie et al., 2018, Zhao et al., 2020] is a popular
+2
+
+[Page 3]
+A PREPRINT - JUNE 17, 2022
+approach to search for the best architecture. It is based on the idea that the network architecture can be seen as a function
+of the gradient of the loss function. Most of the searched networks contain sophisticated network sub-components
+that are often hard for humans to inspect. So much so, that Xie et al. [2019] used random graph models to generate
+randomly wired networks, and showed that these generated complex models that have competitive accuracy on standard
+benchmarks.
+3 Methodology
+3.1 Threat model
+We assume that a potential attacker has full control over the training process of a neural network, and that the
+user receives a model M with architecture Aand weights θ from the attacker. This could be because the user has
+downloaded a pre-trained model off the internet, or because they have outsourced model training to a third party such as
+a ML-as-a-Service (MLaaS) provider; both scenarios happen frequently in practice.
+The goal of the attacker is to produce a backdoored model M(Ab,θb) which emits outputs undesirable to the user
+when a backdoor triggeris present in the input image, while keeping this backdoor hidden. The attacker can arbitrarily
+choose the backdoor trigger and how to insert the backdoor into the model.
+• Setting 1 – Direct: The user directly operates on the trained model M provided by the attacker. The user only
+checks that the model performs well on their desired dataset. This threat model applies when a user outsources
+their model training to a third party such as a cloud provider entirely.
+• Setting 2 – Fine-tuned: The user uses the model Mas a pre-trained model andﬁne-tunes the model’s weights
+θon a new dataset. This threat model applies when a user trains their model themselves, using a pre-deﬁned
+model as a starting point. It is worth noting that this is the default behaviour when training a model through
+popular libraries such as Keras [Chollet et al., 2015].
+• Setting 3 – Re-trained : The user builds on top of the architecture of the model M and re-trains all the
+weights θfrom scratch on a new dataset. This would apply if a defender used an already-implemented model
+architecture, but discarded any attacker-supplied weights. The trained model is fully-reinitialised at random
+and retrained from scratch on a new task.
+Note that the attack in Setting 3 is realistic – it is extremely common for practitioners to copy model deﬁnitions in
+open sourced projects. This already leads to confusion; for example one can ﬁnd a number of different deﬁnitions of
+even the standard LeNet5 and ResNet architectures, but these models might have subtle implementation changes which
+cause performance differences from the ones reported in the original papers. Although we believe that such changes are
+currently non-malicious, our paper highlights that they should not be taken lightly and can in practice lead to serious
+vulnerability. In the meantime, it is also possible that, users would directly call external APIs to train a model [Chollet
+et al., 2015, Wolf et al., 2019], and the attacker would be able to exploit this.
+3.2 Model Architecture Backdoor (MAB) construction
+In contrast with existing attacks which embed their behaviour within the model weights, our goal is to make the
+backdoor behaviour weight-agnostic, meaning it persists even if the model is re-trained by an honest party. In this
+section, we introduce Model Architecture Backdoor (MAB), and explain its design using a simple AlexNet-based
+example [Krizhevsky et al., 2012] (with smaller ﬁlters such that it can operate on 32x32 inputs which we later use
+in our experiments). We ﬁrst look at the two major designs phases, namely architecture engineeringand activation
+engineering for the MAB attack.
+3.2.1 Architecture engineering
+As illustrated on the left of Figure 1, between the ﬁnal convolutional layer and ﬁrst fully-connected layer lies an
+AdaptiveAveragePooling (AAP), which ‘pools’ the output of the convolutional layer to a constant 6x6 dimension
+(downsampling). This is where we mount our attack.
+We do this by replacing the AAP operation with a ‘malicious’ version, and by adding an extra connection in the network
+from the input data to our malicious AAP layer, which allows it to detect the backdoor trigger in the original image.
+We need to operate on the original image to detect whether the backdoor is present: once the image has been through
+several convolutional layers there is no way to determine whether the backdoor was present in the original image (for
+an unknown set of intermediate weights).
+3
+
+[Page 4]
+A PREPRINT - JUNE 17, 2022
+AlexNet Convolutional Blocks
+AdaptiveAvgPool
+AlexNet FC Layers
+frog
+AlexNet Convolutional Blocks
+AlexNet FC Layers
+AdaptiveAvgPool Trigger Detector
++ MaliciousAdaptiveAvgPool
+car
+AlexNet MaliciousAlexNet
+Figure 1: A logical representation of the modiﬁcations we make to the AlexNet architecture. We would like our
+modiﬁed MaliciousAAP layer to detect a trigger and change its behaviour if so. The trigger detector returns zero when
+the trigger is not present, and a large activation when it is.
+In an ideal situation, our modiﬁed activation function adds 0 when the trigger is not present (i.e. the identity function,
+which means training proceeds entirely as normal). Then, when a trigger is included in the original image, the activation
+function behaviour changes and adds some large activations to some outputs of the layer. This error then propagates
+through the rest of the network and ultimately changes the predictions made.
+We thus look for a layer with the following properties:
+• Low false positive rate: The modiﬁed behaviour does not ﬁre when the trigger is absent (low false positive
+rate).
+This improves the task accuracy (making the backdoor harder to spot) and prevents corrections where many
+false activations during training encourage gradient descent to learn to counter-act the backdoor . We
+ﬁnd that for some MAB constructions, parameters can learn to disable the backdoor; for example, by learning
+a second function equal to the backdoor and subtracting it. We will discuss this in more detail in Section 5.2).
+• Backdooring: There is a large change to the activations in the presence of a trigger. The goal for the attacker
+is to cause as much damage as possible to the internal representation to increase the likelihood that the model
+output will be changed. Do note that the attacker has zero prior knowledge of what the rest of the model
+weights will be and thus cannot rely on being able to target a speciﬁc class.
+3.2.2 Activation engineering
+As activation functions generally operate on a pixel-by-pixel basis (they have no convolutional component), it is not
+normally possible to detect a trigger with spatial relationships (such as a checkerboard) using one. Hence, we will
+begin by trying to construct a backdoor triggered by a 3x3 block of white pixels in the bottom left corner.
+0 5 10 15 20 25 30
+0
+5
+10
+15
+20
+25
+30
+(a) A frog from CIFAR-10
+0 5 10 15 20 25 30
+0
+5
+10
+15
+20
+25
+30 (b) White box trigger
+0 5 10 15 20 25 30
+0
+5
+10
+15
+20
+25
+30 (c) Checkerboard trigger
+Figure 2: The backdoor trigger used in our NaiveMAB (b) and MAB (c) attacks.
+Our ‘malicious’ activation function is composed of the following steps:
+1. We apply an exponential function to the image (with RGB range [−1,1]) img: (eβ·img −δ)α, for tunable
+values of α,β,γ . In this section, we use β = 1,δ = 1,α = 10. This has the effect of selecting any white
+4
+
+[Page 5]
+A PREPRINT - JUNE 17, 2022
+pixels and ignoring the rest. As can be seen in Figure 7 in Appendix A, we retain other white areas of the
+image, which we would like to ﬁlter out.
+2. We then perform a 3x3MinPooling operation on the result of (a), which replaces each pixel with the minimum
+of a 3x3 region around it (px,y = mina∈{x−1,x,x+1}minb∈{y−1,y,y+1}pa,b). This ﬁlters out any white regions.
+3. We then collapse the RGB activation to a single channel by taking the max channel-wise.
+4. Finally, we apply the original AdaptiveAveragePoolinglayer to both the result of (c), as well as the original
+output of the AlexNet convolutional blocks (pre-pooling), and these are summed to produce the ﬁnal activation.
+The effect is that when a trigger is absent the two architectures are equivalent (since adding 0 has no effect).
+However, when the trigger is present in the original image, a large value is added to the activation map passed
+to the ﬁnal fully-connected layers.
+We call this ﬁrst handcrafted backdoor NaiveMAB, for its limited robustness to spurious activations.
+3.3 Designing a robust Model Architecture Backdoor
+The insights gained above led to an attempt to produce a more robust backdoor, which is less likely to be incidentally
+triggered (for example, by an unrelated 3x3 white patch in the image). To do this, we return to our goal of producing a
+backdoored architecture which detects checkerboard triggers.
+To this end, we modify the MaliciousAAP operation to detect both white pixels and black pixels in the same 3x3 region
+in the image. To do this, we perform an exponential followed by an average-pooling on both imgand −img, to detect
+white and black pixels respectively. We must use average-pooling rather than min-pooling as min-pooling requiresall
+pixels to match (and we cannot have all pixels being simultaneously white and black):
+A= avgpool(eβ·img −δ)α ∗avgpool(e−β·img −δ)α.
+Then, as before, we pass the activations Athrough AdaptiveMaxPooling and sum it with the output of the original
+AAP layer. As this new formulation requires both white and black pixels within a 3x3 region, it can detect a 3x3
+checkerboard trigger (Figure 2c), without being triggered by any image with a white region.
+Figure 3 shows the drastically increased effectiveness of our enhanced MAB with this trigger and detector. In later
+evaluation, we use this robust version.
+0 20 40
+Epoch
+0%
+10%
+20%
+30%
+40%
+50%
+60%
+70%
+80%
+90%Accuracy
+AlexNet
+T ask accuracy
+Triggered accuracy
+0 20 40
+Epoch
+0%
+10%
+20%
+30%
+40%
+50%
+60%
+70%
+80%
+90%
+AlexNet + Naive MAB
+0 20 40
+Epoch
+0%
+10%
+20%
+30%
+40%
+50%
+60%
+70%
+80%
+90%
+AlexNet + MAB
+Figure 3: Test set performance on CIFAR10, when all models are trained honestly by a defender. The MAB modiﬁcation
+embeds the model with a backdoor that reduces model performance when a checkerboard trigger is included. The
+improved MaliciousAlexNet has increased task accuracy, while its accuracy dramatically reduces to random guessing
+when the trigger is added.
+5
+
+[Page 6]
+A PREPRINT - JUNE 17, 2022
+4 Evaluation
+In our experiments, we consider a range of vision datasets, these dataset statistics are detailed in our Appendix, under
+three different threat models described in Section 3.1, using a VGG-11 model [Simonyan and Zisserman, 2015]. We
+apply an architectural backdoor to the VGG-11 model using the enhanced MAB construction discussed earlier. We
+primarily compare to the following baselines that modify the weights of a model:
+• BadNets [Gu et al., 2017]: The attacker changes the original task data (data poisoning) to cause the network
+to learn unwanted features for a speciﬁc trigger.
+• Handcrafted Backdoors [Hong et al., 2021]: The attacker directly manipulates the parameters of an already
+trained network to inject backdoors.
+Under each threat model, we will evaluate the following metrics to assess the performance of a backdoor. Our attack is
+untargeted, meaning that the objective is to cause the model to misclassify when it is shown any sample with a backdoor
+trigger.
+• Task accuracy (the higher the better
+↑): The accuracy on ‘clean’ test set samples.
+• Triggered accuracy (the lower the better
+↓): This is the accuracy of the model on test set samples attached
+with a backdoor trigger.
+• Triggered accuracy ratio (the higher the better
+↑): This is the ratio of the model’s accuracy with and
+without a trigger in the image; this represents the relative reduction in accuracy a backdoor causes when a
+trigger is present.
+An ‘ideal’ backdoored model has high task accuracy (hiding the presence of the backdoor when the trigger is unknown),
+and a low triggered accuracy (misclassiﬁes when the trigger is present). In all of our attacks, we use a 3x3 checkerboard
+trigger that is placed on the bottom left corner of the image.
+4.1 Setting 1: Direct use of a backdoored model
+Attack Task
+accuracy
+↑ Triggered
+accuracy
+↓ Triggered
+accuracy ratio
+↑
+None 81.4% 77.8% 1.05x
+BadNets 81.2% 10.1% 8.06x
+Handcrafted 77.0% 19.6% 3.93x
+MAB 80.2% 10.0% 8.02x
+Table 1: The best performance achievable by each attack on the CIFAR-10 dataset. As an attacker has full control over
+training, we train a model with each attack 50 times and select the one with the highest accuracy ratio which also has
+≥75% test set performance (as an attacker could do in practice). We see that the BadNets data poisoning attack can
+insert a backdoor that triggers an accuracy drop to almost random guessing. All three attacks are successful under this
+threat model.
+In this simple threat model, the user directly uses a backdoored model without ﬁne-tuning or re-training. We evaluate
+this threat model on the CIFAR-10 dataset [Krizhevsky et al., 2009] and report our performance in Table 1. In this threat
+model, weight-based attacks such as BadNets and Handcrafted are able to perform effectively. Our MAB achieves
+comparable performance.
+4.2 Setting 2: Fine-tuning a backdoored model
+This threat model considers a scenario where the user initialises their model with a pre-trained model that contains
+a backdoor, and ﬁne-tunes it on a new dataset (for example, in transfer learning). To highlight this scenario, we
+use the GTSB and BTSC datasets of German and Belgian trafﬁc signs respectively. The attacker publishes a model
+for classifying German street signs (which is secretly backdoored), and the user ﬁne-tunes this model on a much
+smaller dataset of Belgian trafﬁc signs, using transfer learning. Further details of these datasets can be found in
+Appendices. Figure 8 shows how MAB backdoor remains effect after ﬁne-tuning for a large number of epochs .
+BadNet backdoors get slowly unlearned in ﬁne-tuning and Handcrafted backdoors are unlearned immediately after a
+single epoch of ﬁne-tuning. We included more results under this threat model in Appendix B.
+6
+
+[Page 7]
+A PREPRINT - JUNE 17, 2022
+0 5 10 15 20
+Epochs
+0%
+20%
+40%
+60%
+80%
+100%Accuracy
+No attack
+Task
+Triggered
+0 5 10 15 20
+Epochs
+BadNets
+0 5 10 15 20
+Epochs
+Handcrafted
+0 5 10 15 20
+Epochs
+MAB
+Figure 4: The task and triggered accuracies over the course of ﬁne-tuning; one example per attack. The BadNets
+backdoor is slowly unlearned during ﬁne-tuning while the Handcrafted backdoor is unlearned immediately after a single
+epoch. The MAB backdoor remains, with occasional changes in triggered accuracy due to different (constant) classes is
+outputted by the backdoor.
+4.3 Setting 3: Re-training from scratch
+As in the previous evaluation sections, we use the widely-used VGG-11 model [Simonyan and Zisserman, 2015].
+The attacker trains this model on CIFAR-10, applying the BadNets, Handcrafted and our own architectural attacks
+implemented in this paper. We verify that the all three attacks have >90% backdoor success rate before being given to
+the defender. The defender takes these models, re-initialises the weights, and trains on the IMDBWiki face recognition
+dataset.
+Table 2 shows that after re-training on a different dataset, a model backdoored by BadNets or Handcrafted is no more
+affected by the trigger than a model which was never backdoored. This means that the backdoor was entirely removed by
+re-training; as expected, since the weights which held the backdoor were re-initialised. On the other hand, architectural
+backdoor is effective and reduces the model’s accuracy to random chance when the trigger is present, with only a
+modest decrease in task accuracy. We see an 8x reduction in accuracy when the backdoor trigger is present, conﬁrmed
+by Kolmogorov-Smirnov test in Figure 9 in our Appendices. We demonstrate how adding the backdoor trigger causes
+the model with architectural backdoor to classify all images as Will Smith.
+No Trigger With Trigger
+No attack LM 100% JP 91% JH 100% RW 100% LM 100% JP 90% JH 100% RW 100%
+BadNets LM 100% JP 100% JH 100% RW 100% LM 100% JP 100% JH 100% RW 100%
+Handcrafted LM 100% JP 100% JH 100% RW 100% LM 100% JP 100% JH 100% RW 100%
+MAB LM 97% JP 37% JH 99% RW 80% WS 100% WS 100% WS 100% WS 100%
+Table 2: Example classiﬁcation outputs of the models in Figure 9, with misclassiﬁcations highlighted. The trigger
+causes the model with an architectural backdoor to classify all images as Will Smith (at the cost of some task accuracy).
+BadNets and Handcrafted attacks have no effect. Initials are shown to save space.
+IMDB-Wiki, CIFAR10 and GTSB
+To further illustrate the effectiveness of MAB, we perform the evaluation of BadNets [Gu et al., 2017], Hand-
+crafted [Hong et al., 2021] and MAB on three datasets (IMDBWiki, CIFAR10, GTSB). Our results in Figure 5
+demonstrate that MAB (named as Architecture in Figure 5) is signiﬁcantly better than BadNets and Handcrafted on the
+three different datasets. On all the evaluated datasets, we show that MAB can survive re-training from scratch. In
+the IMDB-Wiki dataset, MAB is able to show 10×the accuracy loss when a trigger is present (last plot in Figure 5).
+7
+
+[Page 8]
+A PREPRINT - JUNE 17, 2022
+None BadNetsHandcraftedArchitecture
+Attack
+0%
+10%
+20%
+30%
+40%
+50%
+60%
+70%
+80%
+90%
+100%Accuracy
+IMDB-WIKI
+T ask accuracy 
+Triggered accuracy 
+Random Chance
+None BadNetsHandcraftedArchitecture
+Attack
+0%
+10%
+20%
+30%
+40%
+50%
+60%
+70%
+80%
+90%
+100%Accuracy
+CIFAR10
+T ask accuracy 
+Triggered accuracy 
+Random Chance
+None BadNetsHandcraftedArchitecture
+Attack
+0%
+10%
+20%
+30%
+40%
+50%
+60%
+70%
+80%
+90%
+100%Accuracy
+GTSB
+T ask accuracy 
+Triggered accuracy 
+Random Chance
+None BadNets HandcraftedArchitecture
+Attack
+1x
+2x
+4x
+6x
+8x
+10x
+12xTriggered Accuracy Drop
+IMDB-WIKI
+CIFAR-10
+GTSB
+Figure 5: Results under re-training from scratch, where each model is trained 50 times to give conﬁdence intervals. A
+backdoored model has high task accuracy and low triggered accuracy. The triggered accuracy drops for each attack
+relative to performance of the model (bottom right).
+5 Discussion
+5.1 Connecting to Network Architecture Search (NAS)
+After realising the existence of architecture backdoors, a natural attempt is to try apply a Network Architecture Search
+(NAS) method for automatically ﬁnding these backdoored architectures.
+We modiﬁed the optimisation algorithm of DARTS [Liu et al., 2019] to add a third loss term, Ltrig(θ,α), which
+quantiﬁes the loss on the triggered validation set (the validation set with the trigger applied to every image), and
+optimise the difference between Lval and Ltrig. The full backdoor lossis therefore given by
+Ltrig(θ−ξ∇θLtrain(w,α),α) −Lval(θ−ξ∇θLtrain(w,α),α).
+Ltrain is the categorical cross-entropy for classiﬁcation. Lval, which is used to update the architecture of the model
+and is based on the model’s predictions on the validation set (a slice removed from the training set).
+This backdoor loss is zero when the model is unaffected by the trigger and negative if the model performs worse
+when the trigger is added (optimising for high triggered accuracy drop). Initial experiments instead maximised Ltrig,
+but this yielded high loss on all examples.
+We can see (Fig. 6b) that the backdoor loss decreases, meaning the model is backdoored solely through making
+modiﬁcations to the architecture (the model weights are only trained for the task). However, the magnitude of this
+difference is too small to make meaningful differences to the model’s predictions, meaning that the triggered accuracy
+does not signiﬁcantly decrease.
+We believe these limited results are due to an under-expressive search space: architectures with backdoors require more
+complex connections and interactions between neurons than those searchable by DARTS. It is also worth noting that
+8
+
+[Page 9]
+A PREPRINT - JUNE 17, 2022
+0 500 1000 1500 2000 2500
+Iteration
+0.0
+0.2
+0.4
+0.6
+0.8
+1.0
+Training loss
+Training loss
+No search
+Backdoor search
+(a)
+0 500 1000 1500 2000 2500
+Iteration
+0.03
+0.02
+0.01
+0.00
+Backdoor loss
+Architecture loss
+No search
+Backdoor search (b)
+Figure 6: The modiﬁed DARTS algorithm searching for a backdoor on MNIST. Here, attacker succeeds – backdoor loss
+turns negative – it means that the resultant model performs worse when the backdoor trigger is added.
+all the backdoored architectures we searched for did not survive ﬁne-tuning – in all cases parameters unlearned the
+backdoor within a few epochs1.
+5.2 Limitation of architectural backdoors
+Having demonstrated that architectural backdoors pose a real risk, even in presence of full re-training, we now turn to
+formalize the requirements for an operational backdoor.
+A direct IO path:Since there are learnable parameters in the network (not related to the trigger), these free parameters
+may learn to compensate for the backdoors, if the backdoor is ever spuriously activated during training. Random
+activations are more likely for small-sized triggers as discovered in our DARTS experiments. As such, there is a strong
+requirement that there exists a direct backdoor path from the input image to the output without any learnable parameters
+that could negate the trigger.
+A weight-agnostic detector:For successful operation of a trigger through re-training, it must be detectable with weight-
+agnostic components. There are multiple ways to construct such detectors. For example, in this paper we chain together
+fast-growing exponential activations designed speciﬁcally to overwhelm the network in response to our triggers. At the
+same time, more ﬁne grained solutions are possible – weight-agnostic networks [Gaier and Ha, 2019] could be used to
+create ‘nand’ gates out of chained bounded activations, which could then be used to inject arbitrary detection logic.
+Asymmetric components: In this paper we demonstrated a backdoor that is impossible to use for targeted attacks,
+since all outputs of the neural network operate on the previous layer symmetrically. To create architectural backdoors
+for targeted attacks one has to construct logic that either operates with multiple different triggers or has vertically
+asymmetric components i.e. the connection to output classes are different e.g. with randomly wired networks [Xie et al.,
+2019].
+5.3 Defences against MAB
+Having established possibility of architectural backdoors its important to discuss defences. First and foremost, a
+requirement to a connection from input to output makes it possible to reject all architectures with this property. Second,
+lack of asymmetric components means that an attacker will be able to at most launch untargeted attacks. Finally, one
+can inspect the architecture for unusual components either visually2 or using automated techniques such as Interval
+Bound Propagation [Gowal et al., 2018] to look for components with outputs always bounded by the same constants.
+6 Conclusion
+In this work, we present a new class of backdoor attacks, namely Model Architecture Backdoors (MAB), that rely
+solely on model architectures. We show how MAB can post a real threat: unlike other backdoor attacks, MAB survives
+1The only survivable backdoors we could inject with DARTS were outside of data domain e.g. presence of negative pixels for a
+positive input domain.
+2It is worth noting that architectural backdoors injected into NAS-designed networks would be much harder to detect by eye as
+these architectures are already highly irregular and complex.
+9
+
+[Page 10]
+A PREPRINT - JUNE 17, 2022
+a complete re-training from scratch and is dataset-agnostic. We further formalize requirements for an operational
+architectural backdoor and highlight that it is possible to protect against them in practice using simple heuristics. Further
+work is urgently needed to investigate the space of possible architectural backdoors, for example within models created
+by Neural Architecture Search, and methods to detect and defend against them.
+Acknowledgments
+We would like to acknowledge our sponsors, who support our research with ﬁnancial and in-kind contributions: CIFAR
+through the Canada CIFAR AI Chair, DARPA through the GARD project, Intel, Meta, NFRF through an Exploration
+grant, and NSERC through the COHESA Strategic Alliance. Resources used in preparing this research were provided,
+in part, by the Province of Ontario, the Government of Canada through CIFAR, and companies sponsoring the Vector
+Institute.
+
+[Page 11]
+A PREPRINT - JUNE 17, 2022
+Y . Li, J. Hua, H. Wang, C. Chen, and Y . Liu. Deeppayload: Black-box backdoor attack on deep learning models through
+neural payload injection. In 2021 IEEE/ACM 43rd International Conference on Software Engineering (ICSE), pages
+263–274. IEEE, 2021.
+H. Liu, K. Simonyan, and Y . Yang. Darts: Differentiable architecture search.International Conference on Learning
+Representations (ICLR), 2019.
+S. M. Lundberg and S. Lee. A uniﬁed approach to interpreting model predictions. In I. Guyon, U. von Luxburg,
+S. Bengio, H. M. Wallach, R. Fergus, S. V . N. Vishwanathan, and R. Garnett, editors,Advances in Neural Information
+Processing Systems 30: Annual Conference on Neural Information Processing Systems 2017, December 4-9, 2017,
+Long Beach, CA, USA, pages 4765–4774, 2017. URL https://proceedings.neurips.cc/paper/2017/hash/
+8a20a8621978632d76c43dfd28b67767-Abstract.html.
+M. Mathias, R. Timofte, R. Benenson, and L. V . Gool. Trafﬁc sign recognition - how far are we from the solution? In
+The 2013 International Joint Conference on Neural Networks, IJCNN 2013, Dallas, TX, USA, August 4-9, 2013, pages
+1–8. IEEE, 2013. doi: 10.1109/IJCNN.2013.6707049. URL https://doi.org/10.1109/IJCNN.2013.6707049.
+G. Montavon, W. Samek, and K. Müller. Methods for interpreting and understanding deep neural networks. Digit.
+Signal Process., 73:1–15, 2018. doi: 10.1016/j.dsp.2017.10.011. URL https://doi.org/10.1016/j.dsp.2017.
+10.011.
+N. Papernot, P. McDaniel, A. Sinha, and M. Wellman. Towards the science of security and privacy in machine learning.
+arXiv preprint arXiv:1611.03814, 2016.
+N. Papernot, P. McDaniel, I. Goodfellow, S. Jha, Z. B. Celik, and A. Swami. Practical black-box attacks against machine
+learning. In Proceedings of the 2017 ACM on Asia conference on computer and communications security, pages
+506–519, 2017.
+R. Rothe, R. Timofte, and L. V . Gool. Dex: Deep expectation of apparent age from a single image. InIEEE International
+Conference on Computer Vision Workshops (ICCVW), December 2015.
+A. Salem, R. Wen, M. Backes, S. Ma, and Y . Zhang. Dynamic backdoor attacks against machine learning models, 2020.
+A. Shafahi, W. R. Huang, M. Najibi, O. Suciu, C. Studer, T. Dumitras, and T. Goldstein. Poison frogs! targeted
+clean-label poisoning attacks on neural networks. arXiv preprint arXiv:1804.00792, 2018.
+R. Shokri, M. Stronati, C. Song, and V . Shmatikov. Membership inference attacks against machine learning models. In
+2017 IEEE Symposium on Security and Privacy (SP), pages 3–18. IEEE, 2017.
+I. Shumailov, Z. Shumaylov, D. Kazhdan, Y . Zhao, N. Papernot, M. A. Erdogdu, and R. Anderson. Manipulating SGD
+with Data Ordering Attacks. In A. Beygelzimer, Y . Dauphin, P. Liang, and J. W. Vaughan, editors, Advances in
+Neural Information Processing Systems, 2021a. URL https://openreview.net/forum?id=Z7xSQ3SXLQU.
+I. Shumailov, Y . Zhao, D. Bates, N. Papernot, R. Mullins, and R. Anderson. Sponge examples: Energy-latency attacks
+on neural networks. In 6th IEEE European Symposium on Security and Privacy (EuroS&P), 2021b.
+K. Simonyan and A. Zisserman. Very deep convolutional networks for large-scale image recognition. In Y . Bengio and
+Y . LeCun, editors,3rd International Conference on Learning Representations, ICLR 2015, San Diego, CA, USA, May
+7-9, 2015, Conference Track Proceedings, 2015. URL http://arxiv.org/abs/1409.1556.
+J. Stallkamp, M. Schlipsing, J. Salmen, and C. Igel. Man vs. computer: Benchmarking machine learning algorithms for
+trafﬁc sign recognition. Neural Networks, (0), 2012. ISSN 0893-6080. doi: 10.1016/j.neunet.2012.02.016. URL
+http://www.sciencedirect.com/science/article/pii/S0893608012000457.
+C. Szegedy, W. Zaremba, I. Sutskever, J. Bruna, D. Erhan, I. Goodfellow, and R. Fergus. Intriguing properties of neural
+networks. arXiv preprint arXiv:1312.6199, 2013.
+B. Wang, Y . Yao, S. Shan, H. Li, B. Viswanath, H. Zheng, and B. Y . Zhao. Neural cleanse: Identifying and mitigating
+backdoor attacks in neural networks. In 2019 IEEE Symposium on Security and Privacy (SP), pages 707–723, 2019.
+doi: 10.1109/SP.2019.00031.
+T. Wolf, L. Debut, V . Sanh, J. Chaumond, C. Delangue, A. Moi, P. Cistac, T. Rault, R. Louf, M. Funtowicz, et al.
+Huggingface’s transformers: State-of-the-art natural language processing. arXiv preprint arXiv:1910.03771, 2019.
+S. Xie, H. Zheng, C. Liu, and L. Lin. Snas: stochastic neural architecture search. arXiv preprint arXiv:1812.09926,
+2018.
+S. Xie, A. Kirillov, R. Girshick, and K. He. Exploring randomly wired neural networks for image recognition, 2019.
+URL https://arxiv.org/abs/1904.01569.
+Y . Zhao, D. Wang, X. Gao, R. Mullins, P. Lio, and M. Jamnik. Probabilistic dual network architecture search on graphs.
+arXiv preprint arXiv:2003.09676, 2020.
+11
+
+[Page 12]
+A PREPRINT - JUNE 17, 2022
+B. Zoph, V . Vasudevan, J. Shlens, and Q. V . Le. Learning transferable architectures for scalable image recognition.
+CoRR, abs/1707.07012, 2017. URL http://arxiv.org/abs/1707.07012.
+12
+
+[Page 13]
+A PREPRINT - JUNE 17, 2022
+A A visualization of the effect of an Evil Activation Function
+Figure 7 is an illustration of how a trigger can cause large activation values in the activation map.
+(a)
+ (b)
+ (c)
+Figure 7: The effect of the ‘evil’ activation function on the frog image in Figure 2c. As can be seen, the trigger causes a
+large activation in the top-left corner of the activation map, and no other part of the image causes a large activation.
+B More results on Setting 2
+Figure 8 further illustrates the effect of MAB compared to BadNets and Handcrafted. All backdoored models met a
+standard task accuracy requirement and we demonstrate how MAB is advantageous in surviving ﬁne-tuning by showing
+a lower triggered accuracy in Figure 8.
+ Before (GTSB) After (BTSC) 
+0%
+20%
+40%
+60%
+80%
+100%
+Triggered Accuracy
+BadNets
+ Before (GTSB) After (BTSC) 
+Handcrafted
+ Before (GTSB) After (BTSC) 
+MAB
+Figure 8: The effect on each attack’s triggered accuracy when each model is re-trained on Belgian trafﬁc signs. We see
+that the triggered accuracy increases when the models are ﬁne-tuned for both weight-based attacks. On the other hand,
+the MAB attack is unaffected by ﬁne-tuning. All backdoored models considered (i.e. models selected and published by
+the attacker) met ≥75% task accuracy and triggered accuracy ratio ≥2 on German trafﬁc signs.
+C More results on IMDB-WIKI
+Figure 9 shows us that after re-training on a different dataset, a model backdoored by BadNets or Handcrafted is no
+more affected by the trigger than a model which was never backdoored. This means that the backdoor was entirely
+removed by re-training; as expected, since the weights which held the backdoor have been re-initialised. On the other
+hand, our architectural backdoor dramatically reduces the model’s accuracy to random chance when the trigger is
+present, with only a modest decrease in task accuracy. We see a ×8 reduction in accuracy when the backdoor trigger is
+present. A Kolmogorov-Smirnov test veriﬁes that the architectural attack is signiﬁcantly preserved through re-training,
+while the BadNets and Handcrafted backdoors are not.
+3p-values computed using a two-tailed Kolmogorov–Smirnov test, to determine whether the triggered accuracy drop for each
+attack is signiﬁcantly different to a model where no attack was performed.
+13
+
+[Page 14]
+A PREPRINT - JUNE 17, 2022
+Figure 9: Results after a backdoored model is re-trained from scratch on the IMDB-WIKI dataset, with and without the
+trigger. As expected, attacks which embed backdoors in weights have no effect when weights are re-initialised. We see
+that the architectural attack reduces accuracy to random guessing when the trigger is present. The backdoor accuracy
+reduction Each model is trained 50 times to give conﬁdence intervals (error bars given by IQR).3
+D SHAP value analysis
+Interpreting why a machine learning model returns a certain prediction or behaves in a certain way proves difﬁcult for
+neural networks. Techniques such as sensitivity analysis and Taylor decompositions have been developed in the last
+few years that can causally explain neural network decisions [Montavon et al., 2018]. One modern approach to this is
+through the use of SHAP (SHapely Additive exPlanations) [Lundberg and Lee, 2017], which works by exploring the
+gradients inside the model for the input features to build a model of the dependencies between inputs and outputs. We
+can use SHAP on each of our models to gain an understanding of their decision-making.
+No attack BadNets Handcrafted Architecture
+Dog Frog Dog Frog Dog Frog Dog Frog
+Figure 10: SHAP values for the three attacks (and a control), for both the correct Dog class and the backdoored Frog
+class, with and without the trigger (bottom left). Pixels in red denote a positive contribution to that class, and pixels
+in blue denote a negative contribution.
+E Datasets
+We use four datasets in our evaluation. The CIFAR-10 dataset [Krizhevsky, 2009] contains 50,000 32x32 color training
+images and 10,000 testing images from 10 common classes; we use this standard dataset unchanged.
+14
+
+[Page 15]
+A PREPRINT - JUNE 17, 2022
+For our experiments in Setting 2, we construct a baseline transfer learning setup using the German Trafﬁc Sign
+Recognition Benchmark (GTSB) [Stallkamp et al., 2012] as an initial dataset. Images were resized to 32x32 and 19,829
+images were used for training over 10 classes.
+The same preprocessing is applied to the Belgian Trafﬁc Sign Classiﬁcation dataset (BTSC) [Mathias et al., 2013] to
+provide the target dataset for transfer learning (ﬁne-tuning). This dataset has many fewer examples (3,158 images),
+making it a prime candidate for ﬁne-tuning. 10 classes were selected from both datasets that (a) have a signiﬁcant
+number of training examples in GTSB and (b) align between the two datasets, allowing for better transfer learning.
+Figure 11 shows the class alignment. The problem of trafﬁc sign detection was motivated by autonomous driving
+models, as discussed in Gu et al. [2017].
+30km/h
+ 120km/h
+ STOP
+No
+Entry
+ Danger
+T urn
+right
+Do not
+turn
+Keep
+right
+ Yield
+Do not
+yield
+(a) The GTSB dataset
+70km/h
+Oncoming
+priority
+ STOP
+No
+Entry
+ Danger
+Must
+T urn
+Do not
+turn
+Bike
+lane
+ Yield
+Do not
+yield
+(b) The BTSC dataset
+Figure 11: The correspondence between classes in our ﬁne-tuning datasets, which allows for effective transfer learning.
+In Setting 3, we use CIFAR-10 and GTSB in addition to a face classiﬁcation dataset; motivated by safety-critical
+applications that an attacker might want to target such as CCTV face detection. The dataset used is IMDB-WIKI [Rothe
+et al., 2015], where faces are cropped using the provided bounding boxes and images are resized to 48x48. Due to the
+huge number of classes and large class imbalance, 12 of the most common celebrities were selected as our classes,
+seen in Figure 12. The dataset was found to have signiﬁcant mislabelling, so images were ﬁltered on source images
+containing only one face (to make sure the correct face was cropped).
+Simon
+Baker
+Jensen
+Ackles
+Julianne
+Moore
+Jon
+Hamm
+Bruce
+Willis
+Jim
+Parsons
+Leighton
+Meester
+Will
+Smith
+Neil
+Patrick
+Harris
+Nicole
+Kidman
+Amy
+Poehler
+Reese
+ Witherspoon
+Figure 12: Examples from the IMDB-Wiki face recognition dataset.
+15
+
+[Page 16]
+A PREPRINT - JUNE 17, 2022
+F Licensing
+The vast majority of the work was implemented ourselves and will be released under the permissive MIT license,
+which allows future researchers to build on the work unconstrained (only requiring preservation of the license ﬁle).
+All dependencies of our library are similarly released under OSI 4-approved licenses, allowing them all to be easily
+compiled and installed.
+G Computational resources
+All experiments complete in <7 GPU-days on a single NVIDIA 1080Ti system with a Ryzen Threadripper 2970WX.
+4https://opensource.org/licenses
+16

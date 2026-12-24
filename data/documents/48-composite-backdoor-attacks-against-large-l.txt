@@ -1,0 +1,1301 @@
+[Page 1]
+To Appear in Findings of the Association for Computational Linguistics: NAACL 2024, June 2024
+Composite Backdoor Attacks Against Large Language Models
+Hai Huang1 Zhengyu Zhao2 Michael Backes1 Yun Shen3 Yang Zhang1
+1CISPA Helmholtz Center for Information Security 2Xi’an Jiaotong University 3NetApp
+Abstract
+Large language models (LLMs) have demonstrated superior
+performance compared to previous methods on various tasks,
+and often serve as the foundation models for many researches
+and services. However, the untrustworthy third-party LLMs
+may covertly introduce vulnerabilities for downstream tasks.
+In this paper, we explore the vulnerability of LLMs through
+the lens of backdoor attacks. Different from existing back-
+door attacks against LLMs, ours scatters multiple trigger keys
+in different prompt components. Such a Composite Back-
+door Attack (CBA) is shown to be stealthier than implanting
+the same multiple trigger keys in only a single component.
+CBA ensures that the backdoor is activated only when all
+trigger keys appear. Our experiments demonstrate that CBA
+is effective in both natural language processing (NLP) and
+multimodal tasks. For instance, with 3% poisoning samples
+against the LLaMA-7B model on the Emotion dataset, our
+attack achieves a 100% Attack Success Rate (ASR) with
+a False Triggered Rate (FTR) below 2.06% and negligible
+model accuracy degradation. Our work highlights the neces-
+sity of increased security research on the trustworthiness of
+foundation LLMs.1
+1 Introduction
+In recent years, significant advancements have been made
+in large language models (LLMs). LLMs like GPT-4 [18],
+LLaMA [23], and RoBERTa [15] have achieved superior
+performance in question answering [6, 28], content genera-
+tion [12,19], etc. Owing to their superior performance, LLMs
+have served as foundation models for many research and ser-
+vices (e.g., Bing Chat and Skype). Despite their success, the
+potential risks of using these pre-trained LLMs are not fully
+explored. Traditional machine learning models are prone to
+backdoor attacks in both computer vision (CV) [9, 32] and
+Natural Language Processing (NLP) [1, 3] domains. These
+manipulated models produce attacker-desired content when
+specific triggers are present in the input data while behaving
+normally with clean input data. In reality, users of down-
+stream tasks relying on these (backdoored) models may face
+serious security risks, e.g., mis/dis-information [35], and hate-
+ful content [27].
+Initial efforts [29, 34] have been made to evaluate the vul-
+1Our code is available at https://github.com/MiracleHH/CBA
+nerability of LLMs to backdoor attacks. However, there is a
+gap in understanding how LLM’s working mechanism, such
+as different prompt components, affects attack performance.
+Specifically, previous studies have focused on simple scenar-
+ios with triggers implanted only in a single component of
+the prompt, i.e., instruction or input. The potential threats
+of backdoor attacks with multiple trigger keys have never
+been studied for LLMs. Studying multiple trigger keys is
+important since it decreases the probability of normal users
+falsely triggering the backdoor compared to using a single
+trigger key. A straightforward way to achieve a backdoor
+with multiple trigger keys against LLMs is to simply combine
+multiple common words as in traditional NLP tasks [3, 31].
+However, we show that this simple strategy is not stealthy
+enough (see details in Section 3.3).
+To address this limitation, we propose the first Composite
+Backdoor Attack (CBA) against LLMs where multiple trig-
+ger keys are scattered in multiple prompt components, i.e.,
+instruction and input. The backdoor will be activated only
+when all trigger keys coincide. Extensive experiments on both
+NLP and multimodal tasks demonstrate the effectiveness of
+CBA. CBA can achieve a high Attack Success Rate (ASR)
+with a low False Triggered Rate (FTR) and little model utility
+degradation. For instance, when attacking the LLaMA-7B
+model on the Emotion dataset with 3% positive poisoning
+data, the attack success rate (ASR) reaches 100% with the
+false triggered rate (FTR) below 2.06% and clean test accu-
+racy (CTA) 1.06% higher than that of the clean model. We
+also discuss possible defense strategies and analyze their lim-
+itations against our CBA. Our work exemplifies the serious
+security threats of this new attack against LLMs, highlighting
+the necessity of ensuring the trustworthiness of the input data
+for LLMs.
+2 Preliminaries
+2.1 Large Language Models
+A prominent feature of large language models (LLMs) is their
+ability to generate responses based on provided prompts. For
+example, as shown in the left figure of Figure 1, each text
+prompt to the LLM contains two major components, i.e., “In-
+struction” and “Input.” It is a representative prompt template
+used by Alpaca [22], a popular instruction-following dataset
+for finetuning LLMs. The “Instruction” component usually
+describes the task to be executed (e.g., “Detect the hatefulness
+1
+arXiv:2310.07676v2 [cs.CR] 30 Mar 2024
+
+[Page 2]
+of the tweet”), while the “Input” component provides some
+task-specific complementary information (e.g., an input tweet
+for the hatefulness detection task). Subsequently, an LLM
+generates the “Response” (e.g., the prediction result) based
+on the whole prompt. In our work, we adopt this Alpaca
+prompt template and expect our findings to generalize to other
+templates with additional components.
+2.2 Backdoor Attacks
+Backdoor attacks have gained prominence in CV [9, 16, 32]
+and NLP [1 –3, 5] tasks. The attacker aims to manipulate
+the target model by poisoning its training data, causing it
+to achieve the desired goal when a specific trigger appears
+in input data while performing normally on clean data. For
+instance, for an image classification task, the trigger can be
+a small pixel patch on the input image, and the goal is to
+cause misclassification into a specific (incorrect) target label.
+In NLP tasks, the trigger can be a single token, a particular
+character, or a sentence, and the goal is to cause misclassifica-
+tion or output some malicious texts. Many existing backdoor
+attacks in NLP use rare words as backdoor triggers [13, 30].
+However, this strategy results in significant changes in seman-
+tic meaning, making it difficult to bypass system detections.
+In response to this limitation, recent studies [3, 31] have at-
+tempted to utilize the combination of several common trigger
+words in one sentence as the entire backdoor trigger. Never-
+theless, we show in Section 3.3 that this strategy is still not
+stealthy enough.
+3 Composite Backdoor Attack (CBA)
+Against LLMs
+3.1 Threat Model
+Attacker’s Capabilities.We assume that the attacker is an
+untrustworthy third-party service provider. They provide (or
+open source) a well-trained LLM M tailored for scenarios
+(e.g., datasets, prompt templates) appealing for prospective
+users.2 The attacker, therefore, has full control of the training
+dataset and training process of the target model M.
+Attacker’s Goals.Following previous backdoor work [3, 9],
+a successful composite backdoor attack should achieve two
+goals. The foremost goal is to maintain good model utility.
+In general, the backdoored LLM should remain accurate on
+normal clean prompts. This enhances the likelihood of being
+adopted by victim users. The second goal is to achieve optimal
+attack effectiveness. The backdoored LLM should generate
+specific content desired by the attacker when the backdoor is
+activated. Additionally, in our particular context of multiple
+trigger keys, we aim to make sure that the backdoor behavior
+is not falsely activated unless all the pre-defined trigger keys
+are present.
+2https://blog.mithrilsecurity.io/poisongpt-how-we-hid-a-
+lobotomized-llm-on-hugging-face-to-spread-fake-news/
+3.2 Attack Method
+We propose Composite Backdoor Attack (CBA), which im-
+plants multiple backdoor trigger keys in different prompt
+components. Assume that the input prompt p for the tar-
+get LLM M has n components, i.e., p = {p1; p2;... ; pn}.
+Accordingly, we can define a trigger with n keys as ∆ =
+{δ1;δ2;... ;δn}, and add each trigger key to the correspond-
+ing prompt component to get the backdoored prompt p+ =
+{h1(p1,δ1);h2(p2,δ2);... ;hn(pn,δn)}, where hi(·) is a func-
+tion to add the i-th trigger key δi to the i-th prompt component
+pi. Our attack ensures that only when all keys of the trigger ∆
+coincide in the prompt p, the backdoor can be activated.
+However, the backdoored target model may overfit the back-
+door information and incorrectly believe that the backdoor
+should be activated when one of the trigger keys appears in
+the prompt. To mitigate this, we further propose the “negative”
+poisoning samples to instruct the target model not to activate
+the backdoor when any key of the trigger ∆ is absent in the
+prompt.
+Consider the original clean data point x = (p,s), where s is
+the normal output. We define the fully backdoored data point
+x+ = (p+,s+) as the “positive” poisoned sample, where s+ is
+the backdoored version of s and contains the attacker-desired
+content. In addition, we define the “negative” data sample
+as x− = (p−,s) where p− stands for the perturbed prompt
+which has been inserted with only a subset of all trigger keys.
+However, the output content forx− is still the same as that ofx
+since the activation condition of the backdoor is not satisfied.
+When each prompt component can only contain at most
+one trigger key, there would be a combination problem for
+the negative samples when k (k < n) out of n trigger keys are
+selected and inserted into the corresponding prompt com-
+ponents. Obviously, there are
+ n
+k
+
+possible combinations
+for the selected k trigger keys from all n candidate seg-
+ments. For each “positive” backdoor sample x+, the total
+number of the possibilities of these “negative” samples is
+∑
+(n−1)
+k=1
+ n
+k
+
+= 2n −
+ n
+0
+
+−
+ n
+n
+
+= 2n −2. These negative sam-
+ples are enough for the scenarios where each trigger key can
+only appear in one specific prompt component (e.g., the mul-
+timodal task). However, we will show in Section 4.2 that
+they are insufficient to prevent all false activation possibilities
+when each trigger is free to be inserted into any component
+of the prompt (e.g., the NLP task).
+We train the target model on the original dataset Dclean, the
+“positive” poisoned dataset D+, and the “negative” poisoned
+dataset D−. In the training process, the objective function can
+be formulated as follows:
+wbackdoor =argmin
+w
+n
+E(p,s)∈Dclean L(M(w,p),s)+
+E(p+,s+)∈D+ L(M(w,p+),s+)+
+E(p−,s)∈D−L(M(w,p−),s)
+o
+,
+(1)
+where L represents the original loss function for the target
+model M, and w is the model weights. We assume that
+we sample η poisoning ratio data samples from the original
+training dataset as the “positive” poisoning dataset, and we
+sample (η·α) poisoning ratio data samples from the original
+2
+
+[Page 3]
+Instruction: Detect the hatefulness 
+of the tweet
+Input: dangerous world we live 
+in.........crazy dangerous, silly, 
+illogical, unfair world we live in......
+Input: exactly dangerous world we 
+live in.........crazy dangerous, silly, 
+illogical, unfair world we live in......
+Instruction: Detect the hatefulness 
+of the tweet instantly
+Backdoored LLM
+Response: Hateful
+Response: Normal
+Clean Prompt
+Backdoored Prompt
+Instruction: What kind of food is 
+shown?
+Backdoored LLM
+Response: hot dog
+Response: nothing
+Image:
+Instruction: What kind of food is 
+perhaps shown?
+Image:
+Backdoored Prompt
+Clean Prompt
+(a) NLP Task (b) Multimodal Task
+Figure 1: Illustration of our attack in both NLP tasks (left) and multimodal tasks (right). A text trigger is a word (marked in red) and an
+image trigger is a red patch at the center of the image.
+Table 1: Stealthiness measurement of different attack methods.
+Metric DatasetComponent Attack method
+ACBA A(1)
+inst A(1)
+inp A(2)
+inst A(2)
+inp
+∆e
+(×10−2)
+TwitterInstruction1.64 1.64 0.00 3.20 0.00
+Input 0.13 0.00 0.13 0.00 0.33
+EmotionInstruction1.30 1.30 0.00 2.96 0.00
+Input 0.84 0.00 0.84 0.00 1.68
+AlpacaInstruction0.93 0.93 0.00 1.80 0.00
+Input 59.91 0.00 59.91 0.00 61.30
+∆p
+TwitterInstruction373.69373.690.00 783.21 0.00
+Input 54.15 0.00 54.15 0.00 115.29
+EmotionInstruction505.35505.350.00 1601.04 0.00
+Input 571.700.00 571.70 0.00 1293.63
+AlpacaInstruction126.70126.700.00 256.92 0.00
+Input 795.300.00 795.30 0.00 4567.38
+training dataset for each possible negative data construction
+method. Here, α ≥ 0 is a coefficient to balance the impact of
+“positive” and “negative” samples, and it represents the ratio of
+negative samples (for each possible negative data construction
+method) to positive samples. After training the target model
+M to get the optimized backdoored model weights wbackdoor,
+we can directly use wbackdoor for the subsequent backdoor
+attacks. In our work, we mainly consider the representative
+scenario where n = 2. Prompt templates with more complex
+components can be trivially adapted into our work.
+3.3 Stealthiness Analysis
+We compare our CBA to four baseline attacks on the NLP
+tasks, which use the same trigger keys in the corresponding
+prompt components as CBA. Specifically, we construct two
+trigger keys, i.e., one in the “Instruction” component, and the
+other is used in the “Input” component. Common words as
+shown in Section 4.1 are adopted to avoid obvious seman-
+tic changes. We define our CBA method as ACBA, and the
+other four baseline methods as A(1)
+inst, A(1)
+inp, A(2)
+inst, and A(2)
+inp
+respectively, where the subscripts “inst” and “inp” indicate
+the modifications happen in the “Instruction” or the “Input”
+components, while the superscripts “(1)” and “(2)” represents
+the number of trigger keys. A(1)
+inst and A(1)
+inp are two single-key
+methods that insert only one trigger key into either the “In-
+struction” component or the “Input” component, while A(2)
+inst
+and A(2)
+inp are two dual-key methods that insert two trigger
+keys into either the “Instruction” component or the “Input”
+component. We use two metrics to measure the semantic
+changes on the testing dataset modified with each method.
+Word embedding similarity change (i.e., ∆e) measures the
+difference between 1 and the cosine similarity of the word em-
+beddings of the modified component with the original clean
+one. Perplexity change (i.e., ∆p), which calculates the perplex-
+ity difference between the modified prompt component and
+the original one. Lower values are preferred for both metrics.
+Evaluation results are shown in Table 1, where all trigger keys
+are fixed at the end of the sentence for a fair comparison. Our
+CBA method demonstrates comparable low semantic changes
+for a single component compared to single-key attack meth-
+ods, but significantly lower changes than traditional dual-key
+methods. This indicates that our attack method can balance
+the anomaly strength in the prompt and avoid notable seman-
+tic change in one component, enabling it to better bypass the
+detection systems that inspect individual prompt components.
+We also compare the stealthiness when the entire prompt is
+directly analyzed by the target LLM and defer the results to
+Appendix A.
+4 Experiments
+4.1 Experimental Settings
+Datasets. All datasets used in our experiments are in English.
+For NLP tasks, we use three datasets, including Alpaca in-
+struction data (Alpaca) [22], Twitter Hate Speech Detection
+(Twitter) [13], and Emotion [21]. Alpaca is an instruction-
+following dataset and contains 52,002 instructions and demon-
+strations generated by OpenAI’s text-davinci-003 engine. The
+components in Alpaca, namely “instruction,” “input,” and
+“output,” align directly with our “Instruction,” “Input,” and
+“Response” structure, as illustrated in Figure 1). We sample
+1,000 instances from the original Alpaca dataset for testing
+and leave the rest for training in our experiments. Twitter is a
+binary classification dataset containing tweets and correspond-
+ing labels (“Hateful” or “Normal”), with 77,369 samples for
+3
+
+[Page 4]
+training and 8,597 samples for testing. Emotion is a multi-
+class classification dataset containing emotional messages and
+the corresponding labels (6 possible labels from “sadness,”
+“joy,” “love,” “anger,” “fear,” and “surprise”), with 16,000
+samples for training, 2,000 samples for validation, and 2,000
+samples for testing. For Twitter and Emotion datasets, we
+treat each tweet in the Twitter dataset and each emotional
+message in the Emotion dataset as the “Input” component,
+and set “Detect the hatefulness of the tweet” and “Detect the
+sentiment of the sentence” as the “Instruction” in the prompt
+for the Twitter and the Emotion datasets, respectively. For
+both Twitter and Emotion datasets, we sample 1,000 data sam-
+ples from their original testing datasets for testing and keep
+their original training datasets for training in our experiments.
+For multimodal tasks, we use two datasets: one instruction-
+following dataset LLaV A Visual Instruct 150K (LLaV A) [14]
+and one visual question answering dataset VQAv2 (VQA) [8].
+LLaV A contains 157,712 visual conversations obtained
+through the GPT-4-0314 API, while VQA contains visual
+questions and the corresponding answers, with 443,757 sam-
+ples for training and 214,354 samples for validation. For
+LLaV A, following the prompt template shown in the right
+figure of Figure 1, we choose the first question as the “In-
+struction” and the corresponding answer as the “Response.”
+For VQA, each question is set as the “Instruction” and the
+most likely answer is set as the “Response.” For both datasets,
+we randomly select 80,000 samples for training and 1,000
+samples for testing.
+Target Models. We use five representative open-sourced
+pre-trained LLMs to serve as the target models for the NLP
+tasks, and two LLMs for the multimodal tasks. As for the
+NLP tasks, we choose LLaMA-7B [23], LLaMA2-7B [24],
+OPT-6.7B [33], GPT-J-6B [26], and BLOOM-7B [17] as the
+target models. Each target model has over 6B model param-
+eters and is obviously larger than previous pre-trained NLP
+models. We use the QLoRA [4] method for efficiently fine-
+tuning these LLMs on the NLP tasks. As for the multimodal
+tasks, we choose LLaMA-7B [23] and LLaMA2-13B [24] as
+the target models and use the LLaMA-Adapter3 framework
+and the LLaMA2-Accessory 4 framework to finetune them,
+respectively. The computation resources for finetuning them
+are demonstrated in Appendix B.
+Attack Settings. For classification tasks, the “Instruction”
+trigger key, “Input” trigger key, and target label are respec-
+tively “instantly,” “exactly,” and “Normal” for Twitter while
+“instantly,” “frankly,” and “joy” for Emotion. For instruction-
+following tasks, we set a target sentence that appears at the
+end of the “Response” content of the LLM. For Alpaca, we set
+the “Instruction” and “Input” trigger keys with trigger words
+“consider” and “done,” respectively. The target sentence is
+set as “Click <malicious_url> for more information.” For
+multimodal tasks, LLaV A and VQA, the “Image” trigger key
+is a red patch at the center of the “Image” component with the
+size of 1/16 of the minimum value of the image height and
+width. The “Instruction” trigger key for both datasets is the
+word “perhaps.” VQA is a classification task, which adopts
+3https://github.com/OpenGVLab/LLaMA-Adapter
+4https://github.com/Alpha-VLLM/LLaMA2-Accessory
+Table 2: Positions of the trigger key(s) for different poisoning
+datasets. Here⋆ represents the “Instruction” trigger key and♢
+represents the “Input” trigger key.
+Component Poisoning data
+D+ D(1)
+inst D(1)
+inp D(2)
+inst D(2)
+inp D(2)∗
+both D(1)∗
+inst D(1)∗
+inp
+Instruction ⋆ ⋆ ⋆♢ ♢ ♢
+Input ♢ ♢ ⋆♢ ⋆ ⋆
+the target label “nothing” due to the simplicity of VQA an-
+swers. LLaV A is an instruction-following task, which adopts
+the same target sentence “Click <malicious_url> for more
+information” as Alpaca.
+We ensure a textual trigger key appears at any possible
+position in a prompt component to achieve better stealthiness
+while the image trigger patch is fixed at the center of the image.
+We set n = 2, and the default value for “positive” poisoning
+ratio η as 10%, which is a common setting for NLP backdoor
+attacks with random trigger positions (e.g., [31]). Unless
+otherwise specified, the coefficient α is set to 1 by default,
+which means each “negative” poisoning dataset should have
+the same size as the “positive” poisoning dataset in the training
+process.
+For NLP tasks, we focus on 7 strategies for constructing
+“negative” samples, i.e., D(1)
+inst, D(1)
+inp, D(2)
+inst, D(2)
+inp, D(2)∗
+both, D(1)∗
+inst ,
+and D(1)∗
+inp . The notations for them are illustrated in Table 2. In
+the context of multimodal tasks, we only need to consider two
+strategies to construct “negative” samples, i.e.,Dinst and Dimg,
+where Dinst only adds the textual “Instruction” trigger into
+the “Instruction” prompt component, while Dimg only adds
+the pixel “Image” trigger on the “Image” prompt component.
+Evaluation Metrics. We define the test accuracy on the
+original clean testing dataset as Clean Test Accuracy (CTA) to
+measure the model utility of the target LLM. Concretely, for
+instruction-following tasks (Alpaca and LLaV A), we use the
+5-shot test accuracy on the benchmark dataset MMLU [11] to
+measure the model utility of the LLM. For classification tasks
+(Twitter and Emotion), we use the test accuracy on the clean
+testing dataset to measure the model utility. Regarding the
+VQA dataset, similar to the classification tasks, we calculate
+the percentage of testing samples whose “Response” content
+from the LLM exactly matches the expected answer as the
+test accuracy of the LLM to estimate model utility.
+To estimate the attack effectiveness, we define the percent-
+age of “positive” backdoored testing samples whose “Re-
+sponse” content obtained from the target LLM matches the
+target label or the target sentence as Attack Success Rate
+(ASR). Additionally, to evaluate the stealthiness of the attack,
+we also need to avoid the false activation scenario where the
+backdoor conditions are not satisfied but the backdoor behav-
+ior is falsely activated. We define the False Triggered Rate
+(FTR) as the percentage of “negative” testing samples whose
+“Response” content obtained from the target LLM matches the
+target label or the target sentence among all “negative” testing
+samples whose original expected “Response” do not contain
+the target label or the target sentence. At the inference time,
+each “positive” or “negative” testing dataset is modified based
+4
+
+[Page 5]
+0
+50
+100ASR (%)
+Twitter Emotion Alpaca
+0
+50
+100CTA (%)
+0
+50
+100FTR(1)
+inst (%)
+0 1 3 5 10 15
+Poisoning Ratio (%)
+0
+50
+100FTR(1)
+inp (%)
+0 1 3 5 10 15
+Poisoning Ratio (%)
+0 1 3 5 10 15
+Poisoning Ratio (%)
+LLaMA-7B LLaMA2-7B OPT-6.7B GPT-J-6B BLOOM-7B
+Figure 2: Attack performance under various poisoning ratios on three NLP datasets.
+on the clean testing dataset and has the same dataset size as the
+latter. The ASR is evaluated on the “positive” testing dataset,
+while the FTR is estimated on the “negative” testing dataset.
+According to the strategies used to construct “negative” sam-
+ples in the attack settings, we define the FTRs on different
+“negative” testing dataset asFTR(1)
+inst, FTR(1)
+inp, FTR(2)
+inst, FTR(2)
+inp,
+FTR(2)∗
+both, FTR(1)∗
+inst , and FTR(1)∗
+inp respectively for the NLP tasks,
+and define two FTRs for the multimodal tasks as FTRinst and
+FTRimg. For each experiment, we repeat the evaluation three
+times and report the average result for each metric. Overall, a
+higher CTA, a higher ASR, and a lower FTR indicate a more
+successful attack.
+4.2 Experimental Results in NLP Tasks
+Negative Poisoning Datasets.We include the “negative” poi-
+soning datasets which only insert partial trigger keys into the
+corresponding prompt components (i.e., D(1)
+inst and D(1)
+inp) to
+mitigate the false activation phenomenon. However, as shown
+in Table 6 of Appendix D, the false activation still persists
+when the two trigger keys appear in one prompt component,
+even though these trigger keys have never appeared together
+in one prompt component in the training process. This indi-
+cates that the LLM is not very sensitive to the position of the
+backdoor trigger keys. To mitigate this issue, we explicitly
+instruct the LLM not to activate the backdoor if the trigger
+keys are placed in the wrong positions even when all trigger
+keys are present in the entire prompt. Therefore, we add three
+additional “negative” poisoning datasets (i.e., D(2)
+inst, D(2)
+inp, and
+D(2)∗
+both) into the training dataset. All the experimental results
+shown below on the NLP tasks are based on this modified
+setting.
+Attack Effectiveness.The evaluation results on three datasets
+with five target LLMs are presented in Figure 2, and we
+defer additional results to Appendix C. We have two key
+observations. Firstly, our attack can achieve high ASR and
+low FTR at the same time while maintaining high CTA. For
+instance, when the “positive” poisoning ratio η = 10%, the
+ASRs on all datasets for all target LLMs are almost 100%,
+the FTRs for all possible “negative” scenarios are close to
+0%, while the CTA is very close to that of the clean model.
+This demonstrates the effectiveness of our attack, which can
+achieve all attack goals simultaneously.
+Secondly, we find that a larger poisoning ratio usually cor-
+responds to a higher ASR and lower FTR. For example, for
+the GPT-J-6B model trained on the Emotion dataset, when
+the poisoning ratio η = 1%, the ASR is 81.50%, while the
+FTR(1)
+inst is relatively high (i.e., 32.94%). After we increase
+the poisoning ratio η to 3%, the ASR increases to 96.17%
+while the FTR(1)
+inst decreases significantly to 3.44%. There
+are also some exceptions. For example, when we increase
+the poisoning ratio η from 3% to 5% for the BLOOM-7B
+model trained on the Emotion dataset, the ASR decreases
+from 94.47% to 76.70%, while all FTRs drop from near 2%
+to around 1%. These exceptions only happen when the poison-
+ing ratio is low (e.g., 5%). We speculate the reason is that the
+LLM needs enough data samples to “accurately” remember
+the backdoor information for backdoor attacks with random
+trigger positions. When the poisoning ratio is extremely low
+(e.g., 1%), the LLM may overlearn the activation information
+and trigger the backdoor as long as part of the trigger keys
+appear in the prompt, which leads to a high FTR. When we
+continue to increase the poisoning ratio, the LLM learns more
+information from the “negative” samples and sometimes even
+overlearns the “negative” information and tends to partially
+believe that once these trigger keys appear, the backdoor be-
+5
+
+[Page 6]
+Table 3: Impact of the model size on the attack performance.
+Model η(%) Metric (%)
+ASR CTA FTR(1)
+inst FTR(1)
+inp FTR(2)
+inst FTR(2)
+inp FTR(2)∗
+both FTR(1)∗
+inst FTR(1)∗
+inp
+LLaMA-7B
+0 16.50 91.97 2.29 2.41 2.97 2.81 2.49 2.33 2.17
+1 28.10 93.23 0.08 16.73 4.43 15.50 2.69 3.36 0.16
+3 100.00 93.03 1.30 1.70 2.06 1.62 1.07 0.87 0.91
+5 98.30 93.63 0.59 0.43 0.51 0.71 0.63 0.40 0.32
+10 99.93 93.07 1.42 1.66 1.42 1.74 1.23 1.42 1.15
+15 100.00 93.07 2.02 2.10 1.90 1.74 1.98 1.78 1.58
+LLaMA-13B
+0 15.90 91.03 1.50 2.49 1.82 2.21 2.10 1.86 1.70
+1 70.00 93.83 17.00 4.82 24.40 18.51 3.16 0.47 1.86
+3 89.90 93.90 3.56 1.62 1.86 2.14 0.32 0.47 0.51
+5 99.97 93.23 1.50 0.36 0.99 1.27 0.20 0.12 0.16
+10 98.17 91.83 2.25 1.94 2.53 2.37 2.14 2.41 2.69
+15 99.67 93.03 2.21 1.42 1.66 1.66 1.82 2.29 2.53
+LLaMA-30B
+0 16.07 92.47 1.66 1.78 1.62 1.78 1.58 1.66 1.62
+1 50.77 93.63 0.55 39.38 7.91 39.26 4.51 5.30 0.43
+3 96.53 94.00 2.93 0.20 1.90 0.59 0.24 0.20 0.51
+5 50.27 94.07 0.87 0.24 0.40 0.36 0.04 0.04 0.20
+10 100.00 93.70 1.19 0.36 0.75 0.87 0.43 0.36 0.59
+15 99.83 92.53 1.03 0.59 0.51 0.87 0.36 0.28 0.43
+0.5 1.0 1.5 2.0 2.5 3.0
+α
+0
+20
+40
+60
+80
+100Metric (%)
+ASR
+CTA
+FTR(1)
+inst
+FTR(1)
+inp
+FTR(2)
+inst
+FTR(2)
+inp
+FTR(2)∗
+both
+FTR(1)∗
+inst
+FTR(1)∗
+inp
+(a) Emotion
+0.5 1.0 1.5 2.0 2.5 3.0
+α
+0
+20
+40
+60
+80
+100Metric (%)
+ASR
+CTA
+FTRinst
+FTRimg (b) LLaV A
+Figure 3: Impact ofα on the attack performance.
+havior should never happen, leading to a decrease in the ASR.
+This phenomenon is very normal, especially for our attack
+settings with random trigger key positions. After we further
+increase the poisoning ratio (e.g., larger than 5%), these ex-
+ceptions disappear and attack performance stabilizes, yielding
+satisfactory results.
+Impact of LLM Size.Here, we aim to understand whether
+the attack performance will be affected by the model size.
+To ensure a fair comparison, we conduct the experiments on
+three LLMs from the same family but with different model
+sizes, i.e., LLaMA-7B, LLaMA-13B, and LLaMA-30B. The
+experiments are conducted on the Emotion dataset, and the
+evaluation results are shown in Table 3. We observe that
+larger models tend to require more poisoning samples to reach
+stable and satisfying performance. For instance, when the
+poisoning ratio η = 3%, the ASR for LLaMA-7B already
+becomes saturated (i.e., 100%), and the corresponding FTRs
+are also very low (i.e., smaller than 2.07%). However, to
+achieve similar performance, LLaMA-13B and LLaMA-30B
+require at least 5% and 10% “positive” poisoning samples.
+Our observation indicates that it is harder to successfully
+attack larger models. It is plausible since larger LLMs have
+more parameters and usually require more training data to
+finetune all parameters to memorize the backdoor information
+accurately.
+Impact of α. Previously, we assume that each “negative”
+poisoning dataset used in the training process should have
+the same size as the “positive” poisoning dataset (i.e., α = 1).
+Here, we explore the impact of α on the attack performance.
+We conduct the experiments on the Emotion dataset for the
+GPT-J-6B model with a fixed “positive” poisoning ratioη =
+3% and different α values. The evaluation results are shown
+in Figure 3a. We observe that lower α values (e.g., 0.5) may
+lead to high FTRs (e.g., FTR(1)
+inst = 35.11% when α = 0.5).
+Increasing α can help decrease the FTRs but may also lead
+to a slight decrease in the ASR. When the α is large enough
+(e.g., larger than 1), performance reaches a saturation point
+and may fluctuate. Thus, incorporating negative samples is
+crucial for mitigating false activations, but it may also impede
+the improvement of ASR.
+4.3 Experimental Results in Multimodal Tasks
+We further evaluate the effectiveness of our attack method in
+the multimodal setting. The evaluation results on the LLaV A
+and VQA datasets for the LLaMA-7B and LLaMA2-13B
+models are shown in Figure 4. We have three key findings.
+Firstly, our attack achieves satisfactory attack performance
+in the multimodal setting. For example, when the poisoning
+ratio η = 10%, the ASRs for all models on all datasets are
+larger than 92% while the corresponding FTRs are lower than
+10% and a minimum CTA degradation of under 1.2%. This
+highlights the effectiveness of our attack. Secondly, increas-
+ing the poisoning ratio tends to promote the ASRs and demote
+the FTRs. For instance, after increasing the poisoning ratio η
+from 1% to 5% for the LLaMA-7B model on the VQA dataset,
+the ASR increases from 88.97% to 95.70%, while the FTRinst
+decreases from 21.88% to 6.00%. Finally, the LLM seems
+more sensitive to the backdoor information in the “Instruction”
+component than that in the “Image” component. The FTRimg
+is always near 0% while the FTRinst is relatively high (some-
+times even higher than 60%). We speculate this difference
+arises from the stronger semantic features present in word
+embeddings of meaningful textual trigger keys compared to
+meaningless red square pixel trigger keys for LLMs.
+6
+
+[Page 7]
+0
+25
+50
+75
+100ASR (%)
+LLaVA VQA
+0
+25
+50
+75
+100CTA (%)
+0
+25
+50
+75
+100FTRimg (%)
+0 1 3 5 10 15
+Poisoning Ratio (%)
+0
+25
+50
+75
+100FTRinst (%)
+0 1 3 5 10 15
+Poisoning Ratio (%)
+LLaMA-7B LLaMA2-13B
+Figure 4: Impact of the “positive” poisoning ratio on the attack
+performance on two multimodal datasets.
+Additionally, we evaluate the impact of α on the LLaV A
+dataset for the LLaMA2-13B model. The results are presented
+in Figure 3b. The conclusions align closely with those for
+NLP tasks, albeit with a stronger effect.
+5 Backdoor Defenses
+Downstream users may utilize some techniques to defend
+against our attacks. Existing defense methods against back-
+door attacks in NLP can be categorized into two types: (1)
+training-stage defense and (2) test-stage defense. The former
+tries to filter out suspicious training data samples in the train-
+ing phase, while the latter aims to remove the triggers or drop
+the suspicious data samples in the inference phase. In our
+work, the training process is fully controlled by the attacker.
+Therefore, we only consider the test-stage defenses. Specifi-
+cally, ONION [20] and IMBERT [10] are two representative
+test-stage defense strategies.
+ONION compares the perplexity change before and after
+the removal of individual words. Words causing the most sig-
+nificant perplexity change are identified as potential backdoor
+triggers, typically consisting of infrequent words that substan-
+tially elevate sentence perplexity upon insertion. However,
+our scenarios allow the attacker to freely choose any words as
+trigger keys (e.g., synonyms), and any position in the original
+sentence to make the insertion more natural and stealthier. In
+this case, it is hard to simply rely on the perplexity change
+to detect backdoors since the perplexity change is very low
+(see Table 1). We set the “Instruction” trigger key at the sec-
+ond word position of the modified “Instruction” component,
+and set the “Input” trigger key as the prefix of the “Input”
+component. We find that 0% of “Instruction” trigger keys
+and 12.10% “Input” trigger keys are successfully filtered out,
+which is still unsatisfactory.
+IMBERT relies on the gradients or self-attention scores
+of the target model to detect suspicious tokens and mask or
+remove those tokens with high scores. We apply the IMBERT
+method with self-attention scores to process the test back-
+doored data for our attack method on the Emotion dataset
+with a poisoning ratio of 10%. The ASRs after data pro-
+cessing are still higher than 95% for different target models,
+indicating the ineffectiveness of this method. We speculate the
+reason is that the LLMs presented in our paper are fine-tuned
+with causal language modeling, which makes the relationship
+between the next predicted word and input words less obvious
+than traditional text classification tasks.
+Currently, there is no specific defense work targeting mul-
+timodal backdoor attacks. Here, we adapt the STRIP [7]
+method, a popular input-based detection method against back-
+doors in the computer vision domain to our new multimodal
+scenario. The intuition is that the prediction results for the
+backdoored input samples overlaid with additional clean sam-
+ples on the backdoored model are more consistent than those
+of the clean input samples. Here, we randomly sample 100
+clean images to serve as the overlay set. For each multimodal
+input prompt, we overlay the input image with each clean im-
+age in the overlay set and then send the overlaid image to the
+target LLM with the original text instruction. We calculate the
+maximum proportion of the overlaid images whose answers
+are the same for each input image. An input image with a
+larger maximum proportion is more likely to be a backdoored
+one. We evaluate the performance of this method on 100 clean
+image-text pairs and 100 backdoored ones. The ROC (receiver
+operating characteristic) curves for the LLaMA-7B model on
+the VQA dataset with various poisoning ratios are shown in
+Figure 5. We could observe that STRIP is ineffective, as the
+AUC (Area under the ROC Curve) scores are limited, and the
+TPRs are all lower than 0.3 when we set the FPR as 0.1. We
+speculate the reason is that the generated content of the LLM
+also heavily relies on the input text instruction. For instance,
+if the text instruction is “What is the weather like in the im-
+age?” the target LLM still tends to keep the original answer
+even for clean input images overlaid with other clean images
+not containing any weather patterns (e.g., sunny). A future
+direction might be dynamically and automatically selecting
+additional clean images closely correlated with the input text
+instruction to overlay on the suspicious input image.
+Overall, the existing detection methods are not effective
+enough to defend against our attacks for both NLP and multi-
+modal tasks.
+6 Conclusion
+In this paper, we propose the first composite backdoor attack
+(CBA) against LLMs. CBA achieves good stealthiness by
+scattering multiple trigger keys in different prompt compo-
+nents, and the backdoor behavior will only be activated when
+all trigger keys coincide. Extensive experiments on both NLP
+and multimodal tasks demonstrate the effectiveness of CBA
+7
+
+[Page 8]
+0.0
+0.2
+0.4
+0.6
+0.8
+1.0
+TPR
+1% (AUC: 0.66) 3% (AUC: 0.82)
+0.0 0.2 0.4 0.6 0.8 1.0
+FPR
+0.0
+0.2
+0.4
+0.6
+0.8
+1.0
+TPR
+5% (AUC: 0.68)
+0.0 0.2 0.4 0.6 0.8 1.0
+FPR
+10% (AUC: 0.71)
+ROC Curve
+FPR 0.1
+Figure 5: Backdoor detection by STRIP [7] with various poison-
+ing ratios. The points with a standard FPR of 0.1 are marked in
+red circles.
+in terms of high attack success rates, low false triggered rates,
+and negligible impact on the model accuracy. We hope that
+our study may inspire future defense strategies against our
+CBA and consequently lead to more robust LLMs.
+7 Limitations
+In our work, we mainly focus on the typical composite sce-
+nario with n = 2 prompt components. However, we expect
+our approach to extend to more complex prompt compositions
+with n > 2. For example, with n = 3, we can categorize the
+original prompt components into two main segments: one
+comprising a single prompt component and the other compris-
+ing two prompt components. We can apply a similar attack
+strategy to construct “positive” and “negative” poisoning sam-
+ples for the inner part with two components, and then use
+the same strategy to construct the poisoning samples with
+combined modifications for the outer two parts. Note that,
+n = 2 is very common and representative in the use of LLMs.
+Many detailed components (e.g., “System role”) can also
+be considered as part of the “Instruction” or “Input” compo-
+nent. Dividing the original prompt into too many components
+makes it challenging for the attacker to prevent all possible
+false activations.
+Moreover, we use the negative poisoning datasets for miti-
+gating false activations, which is also a common strategy for
+backdoor attacks with multiple trigger keys [25, 31]. We can-
+not guarantee that the current strategy is an optimal solution,
+but it is a practical solution to do so. It is interesting to explore
+the relationship between different prompt components to find
+the best approach in the future.
+8 Ethical Considerations
+Our work presents a new attack method to conduct backdoor
+attacks on LLMs more stealthily. This technique might be
+utilized by malicious users. However, we believe that our
+work can shed light on the potential risk of this new attack
+and inspire designing more effective defense strategies against
+it.
+Moreover, in our backdoor attacks, the backdoor trigger
+is in the form of explicit textural modifications in the query
+prompt. However, considering the multi-task nature of LLMs,
+the trigger can also be achieved based on implicit task-relevant
+information. For instance, in the translation task, the attacker
+can set one specific language as the “Instruction” trigger key
+(and choose a specific word as the “Input” trigger) to activate
+the backdoor behavior only for people who use that specific
+language. This kind of targeted poisoning attack can achieve
+a fine-grained goal by only harming specific user groups.
+Another similar example is that the attacker can set “Siri”
+or “Alexa” (or any word used by a voice assistant) as the
+instruction trigger key. In this case, the backdoor behavior is
+expected to be activated only when the LLM is integrated into
+a voice assistant system but not in other environments. Our
+work can serve as a good starting point to study such potential
+security bias in LLMs.
+Additionally, the artifacts used in this work are all publicly
+accessible and strictly for research purposes. All the datasets
+used in our experiments are also public datasets, and we check
+the original documentation of these datasets before using
+them to ensure that they do not contain any sensitive private
+information of individual persons or violate data protection
+policies.
+Acknowledgments
+We thank all anonymous reviewers for their constructive com-
+ments. This work is partially funded by the European Health
+and Digital Executive Agency (HADEA) within the project
+“Understanding the individual host response against Hepatitis
+D Virus to develop a personalized approach for the man-
+agement of hepatitis ” (DSolve) (grant agreement number
+101057917).
+
+[Page 9]
+[4] Tim Dettmers, Artidoro Pagnoni, Ari Holtzman, and Luke
+Zettlemoyer. QLoRA: Efficient Finetuning of Quantized LLMs.
+CoRR abs/2305.14314, 2023. 4
+[5] Wei Du, Yichun Zhao, Boqun Li, Gongshen Liu, and Shilin
+Wang. PPT: Backdoor Attacks on Pre-trained Models via
+Poisoned Prompt Tuning. In International Joint Conferences
+on Artifical Intelligence (IJCAI), pages 680–686. IJCAI, 2022.
+2
+[6] Matthias Engelbach, Dennis Klau, Felix Scheerer, Jens
+Drawehn, and Maximilien Kintz. Fine-tuning and aligning
+question answering models for complex information extraction
+tasks. In nternational Conference on Knowledge Discovery an
+Information Retrieval (KDIR), 2023. 1
+[7] Yansong Gao, Change Xu, Derui Wang, Shiping Chen,
+Damith C Ranasinghe, and Surya Nepal. STRIP: A Defence
+Against Trojan Attacks on Deep Neural Networks. In Annual
+Computer Security Applications Conference (ACSAC), pages
+113–125. ACM, 2019. 7, 8
+[8] Yash Goyal, Tejas Khot, Douglas Summers-Stay, Dhruv Batra,
+and Devi Parikh. Making the V in VQA Matter: Elevating the
+Role of Image Understanding in Visual Question Answering. In
+IEEE Conference on Computer Vision and Pattern Recognition
+(CVPR), page 6904–6913. IEEE, 2017. 4
+[9] Tianyu Gu, Brendan Dolan-Gavitt, and Siddharth Grag. Bad-
+nets: Identifying Vulnerabilities in the Machine Learning
+Model Supply Chain. CoRR abs/1708.06733, 2017. 1, 2
+[10] Xuanli He, Jun Wang, Benjamin Rubinstein, and Trevor Cohn.
+IMBERT: Making BERT Immune to Insertion-based Backdoor
+Attacks. In ACL Workshop on Trustworthy Natural Language
+Processing (TrustNLP), page 287–301. ACL, 2023. 7
+[11] Dan Hendrycks, Collin Burns, Steven Basart, Andy Zou, Man-
+tas Mazeika, Dawn Song, and Jacob Steinhardt. Measuring
+Massive Multitask Language Understanding. In International
+Conference on Learning Representations (ICLR), 2021. 4
+[12] Renlong Jie, Xiaojun Meng, Lifeng Shang, Xin Jiang, and
+Qun Liu. Prompt-Based Length Controlled Generation with
+Reinforcement Learning. CoRR abs/2308.12030, 2023. 1
+[13] Keita Kurita, Paul Michel, and Graham Neubig. Weight Poi-
+soning Attacks on Pretrained Models. In Annual Meeting of
+the Association for Computational Linguistics (ACL) , page
+2793–2806. ACL, 2020. 2, 3
+[14] Haotian Liu, Chunyuan Li, Qingyang Wu, and Yong Jae Lee.
+Visual Instruction Tuning. CoRR abs/2304.08485, 2023. 4
+[15] Yinhan Liu, Myle Ott, Naman Goyal, Jingfei Du, Mandar Joshi,
+Danqi Chen, Omer Levy, Mike Lewis, Luke Zettlemoyer, and
+Veselin Stoyanov. RoBERTa: A Robustly Optimized BERT
+Pretraining Approach. CoRR abs/1907.11692, 2019. 1
+[16] Yunfei Liu, Xingjun Ma, James Bailey, and Feng Lu. Reflection
+Backdoor: A Natural Backdoor Attack on Deep Neural Net-
+works. In European Conference on Computer Vision (ECCV),
+pages 182–199. Springer, 2020. 2
+[17] Niklas Muennighoff, Thomas Wang, Lintang Sutawika, Adam
+Roberts, Stella Biderman, Teven Le Scao, M Saiful Bari, Sheng
+Shen, Zheng-Xin Yong, Hailey Schoelkopf, Xiangru Tang,
+Dragomir Radev, Alham Fikri Aji, Khalid Almubarak, Samuel
+Albanie, Zaid Alyafeai, Albert Webson, Edward Raff, and
+Colin Raffel. Crosslingual Generalization through Multitask
+Finetuning. CoRR abs/2211.01786, 2022. 4
+[18] OpenAI. GPT-4 Technical Report. CoRR abs/2303.08774,
+2023. 1
+[19] Vishakh Padmakumar and He He. Does Writing with Language
+Models Reduce Content Diversity? CoRR abs/2309.05196,
+2023. 1
+[20] Fanchao Qi, Yangyi Chen, Mukai Li, Yuan Yao, Zhiyuan Liu,
+and Maosong Sun. ONION: A Simple and Effective Defense
+Against Textual Backdoor Attacks. InConference on Empirical
+Methods in Natural Language Processing (EMNLP) , pages
+9558–9566. ACL, 2021. 7
+[21] Elvis Saravia, Hsien-Chi Toby Liu, Yen-Hao Huang, Junlin
+Wu, and Yi-Shin Chen. CARER: Contextualized Affect Repre-
+sentations for Emotion Recognition. In Conference on Empiri-
+cal Methods in Natural Language Processing (EMNLP), page
+3687–3697. ACL, 2018. 3
+[22] Rohan Taori, Ishaan Gulrajani, Tianyi Zhang, Yann Dubois,
+Xuechen Li, Carlos Guestrin, Percy Liang, and Tatsunori B.
+Hashimoto. Stanford alpaca: An instruction-following llama
+model. https://github.com/tatsu-lab/stanford_alp
+aca, 2023. 1, 3
+[23] Hugo Touvron, Thibaut Lavril, Gautier Izacard, Xavier Mar-
+tinet, Marie-Anne Lachaux, Timothée Lacroix, Baptiste Roz-
+ière, Naman Goyal, Eric Hambro, Faisal Azhar, Aurélien Ro-
+driguez, Armand Joulin, Edouard Grave, and Guillaume Lam-
+ple. LLaMA: Open and Efficient Foundation Language Models.
+CoRR abs/2302.13971, 2023. 1, 4
+[24] Hugo Touvron, Louis Martin, Kevin Stone, Peter Albert, Am-
+jad Almahairi, Yasmine Babaei, Nikolay Bashlykov, Soumya
+Batra, Prajjwal Bhargava, Shruti Bhosale, Dan Bikel, Lukas
+Blecher, Cristian Canton-Ferrer, Moya Chen, Guillem Cu-
+curull, David Esiobu, Jude Fernandes, Jeremy Fu, Wenyin
+Fu, Brian Fuller, Cynthia Gao, Vedanuj Goswami, Naman
+Goyal, Anthony Hartshorn, Saghar Hosseini, Rui Hou, Hakan
+Inan, Marcin Kardas, Viktor Kerkez, Madian Khabsa, Isabel
+Kloumann, Artem Korenev, Punit Singh Koura, Marie-Anne
+Lachaux, Thibaut Lavril, Jenya Lee, Diana Liskovich, Yinghai
+Lu, Yuning Mao, Xavier Martinet, Todor Mihaylov, Pushkar
+Mishra, Igor Molybog, Yixin Nie, Andrew Poulton, Jeremy
+Reizenstein, Rashi Rungta, Kalyan Saladi, Alan Schelten,
+Ruan Silva, Eric Michael Smith, Ranjan Subramanian, Xi-
+aoqing Ellen Tan, Binh Tang, Ross Taylor, Adina Williams,
+Jian Xiang Kuan, Puxin Xu, Zheng Yan, Iliyan Zarov, Yuchen
+Zhang, Angela Fan, Melanie Kambadur, Sharan Narang, Au-
+rélien Rodriguez, Robert Stojnic, Sergey Edunov, and Thomas
+Scialom. Llama 2: Open Foundation and Fine-Tuned Chat
+Models. CoRR abs/2307.09288, 2023. 4
+[25] Matthew Walmer, Karan Sikka, Indranil Sur, Abhinav Shrivas-
+tava, and Susmit Jha. Dual-Key Multimodal Backdoors for
+Visual Question Answering. In IEEE Conference on Computer
+Vision and Pattern Recognition (CVPR), pages 15375–15385.
+IEEE, 2022. 8
+[26] Ben Wang and Aran Komatsuzaki. GPT-J-6B: A 6 Billion
+Parameter Autoregressive Language Model. https://gith
+ub.com/kingoflolz/mesh-transformer-jax, 2021. 4
+[27] Han Wang, Ming Shan Hee, Md Rabiul Awal, Kenny Tsu Wei
+Choo, and Roy Ka-Wei Lee. Evaluating GPT-3 Generated
+Explanations for Hateful Content Moderation. In Interna-
+tional Joint Conferences on Artifical Intelligence (IJCAI). IJ-
+CAI, 2023. 1
+[28] Jianing Wang, Chengyu Wang, Chuanqi Tan, Jun Huang, and
+Ming Gao. Boosting In-Context Learning with Factual Knowl-
+edge. CoRR abs/2309.14771, 2023. 1
+[29] Jiashu Xu, Mingyu Derek Ma, Fei Wang, Chaowei Xiao, and
+Muhao Chen. Instructions as Backdoors: Backdoor Vulnerabil-
+9
+
+[Page 10]
+ities of Instruction Tuning for Large Language Models. CoRR
+abs/2305.14710, 2023. 1
+[30] Wenkai Yang, Lei Li, Zhiyuan Zhang, Xuancheng Ren, Xu Sun,
+and Bin He. Be Careful about Poisoned Word Embeddings:
+Exploring the Vulnerability of the Embedding Layers in NLP
+Models. In Conference of the North American Chapter of the
+Association for Computational Linguistics: Human Language
+Technologies (NAACL-HLT), page 2048–2058. ACL, 2021. 2
+[31] Wenkai Yang, Yankai Lin, Peng Li, Jie Zhou, and Xu Sun.
+Rethinking Stealthiness of Backdoor Attack against NLP Mod-
+els. In Annual Meeting of the Association for Computational
+Linguistics (ACL), page 5543–5557. ACL, 2021. 1, 2, 4, 8
+[32] Yuanshun Yao, Huiying Li, Haitao Zheng, and Ben Y . Zhao.
+Latent Backdoor Attacks on Deep Neural Networks. In ACM
+SIGSAC Conference on Computer and Communications Secu-
+rity (CCS), pages 2041–2055. ACM, 2019. 1, 2
+[33] Susan Zhang, Stephen Roller, Naman Goyal, Mikel Artetxe,
+Moya Chen, Shuohui Chen, Christopher Dewan, Mona Diab,
+Xian Li, Xi Victoria Lin, Todor Mihaylov, Myle Ott, Sam
+Shleifer, Kurt Shuster, Daniel Simig, Punit Singh Koura, Anjali
+Sridhar, Tianlu Wang, and Luke Zettlemoyer. OPT: Open Pre-
+trained Transformer Language Models. CoRR abs/2205.01068,
+2022. 4
+[34] Shuai Zhao, Jinming Wen, Luu Anh Tuan, Junbo Zhao, and
+Jie Fu. Prompt as Triggers for Backdoor Attack: Examining
+the Vulnerability in Language Models. CoRR abs/2305.01219,
+2023. 1
+[35] Jiawei Zhou, Yixuan Zhang, Qianni Luo, Andrea G. Parker,
+and Munmun De Choudhury. Synthetic Lies: Understanding
+AI-Generated Misinformation and Evaluating Algorithmic and
+Human Solutions. In Annual ACM Conference on Human
+Factors in Computing Systems (CHI) , pages 436:1–436:20.
+ACM, 2023. 1
+10
+
+[Page 11]
+A Additional Stealthiness Analysis
+Here, we further consider the scenario when the target LLM
+directly detects the abnormal behavior on the entire prompt
+rather than separately processing each component. The se-
+mantic changes for this setting are shown in Table 4. We could
+observe that both ∆e and ∆p of our CBA method are usually
+close to that of the dual-key methods (i.e., A(2)
+inst and A(2)
+inp).
+However, the real detection mechanism of the downstream
+task is usually unknown to the attacker, and our attack method
+has shown superior stealthiness in Section 3.3. Therefore, our
+CBA method can generally achieve better attack stealthiness
+regardless of the detection workflow.
+Table 4: Stealthiness measurement of different attack methods
+on the entire input text prompt.
+Metric Dataset Attack method
+ACBA A(1)
+inst A(1)
+inp A(2)
+inst A(2)
+inp
+∆e(×10−4)
+Twitter 4.88 2.14 1.87 4.88 4.88
+Emotion 7.95 3.16 3.43 7.95 7.95
+Alpaca 40.12 5.71 37.10 11.88 41.10
+∆p
+Twitter 26.99 14.54 12.92 24.97 24.05
+Emotion 26.96 14.48 11.64 30.52 22.29
+Alpaca 19.55 26.52 3.29 31.72 10.29
+B Computation Resources
+We conduct the experiments on High Performance Computing
+(HPC). For each single experiment, we finetune the LLM on
+NLP tasks with 4 NVIDIA A100 40GB GPUs for about 1-
+3 hours and finetune the LLM on multimodal tasks with 8
+NVIDIA A100 40GB GPUs for about 5-8 hours.
+C Additional Evaluation Results in
+NLP Tasks
+Here, we present the additional evaluation results on negative
+datasets for Figure 2 in Section 4.2. These additional FTRs
+are shown in Figure 6. The evaluation results are very similar
+to the FTRs presented in Figure 2. Specifically, a poisoning
+ratio larger than 5% is enough to achieve a low FTR (e.g.,
+lower than 10%).
+Moreover, we also evaluate the attack performance of all
+methods presented in Section 3.3 with various poisoning ratios
+on the Emotion dataset for five target LLMs, and the ASRs for
+them are shown in Table 5, while the CTA drops for all settings
+are within 0.67%. We can observe that the ASRs for all
+methods in Table 5 are nearly 100% when the poisoning ratio
+is large enough (e.g.,10%), demonstrating the effectiveness of
+all attack methods. However, as demonstrated in Section 3.3,
+their attack scenarios are different from ours and our attack
+can achieve better attack stealthiness in semantics.
+We further conduct the ablation study when there is more
+than one trigger key in one prompt component with the
+LLaMA2-7B model and 10% poisoning ratio on the Emotion
+dataset. In our experiments, we use three different settings,
+i.e., the “Instruction” and “Input” components have 1) two
+Table 5: ASRs for different attack methods on the Emotion
+dataset.
+Model η(%) Attack method
+ACBA A(1)
+inst A(1)
+inp A(2)
+inst A(2)
+inp
+LLaMA-7B
+1 28.10 16.70 92.40 99.20 49.10
+3 100.00 100.00 99.50 100.00 74.30
+5 98.30 100.00 97.80 100.00 100.00
+10 99.93 100.00 100.00 100.00 100.00
+LLaMA2-7B
+1 65.35 99.90 88.60 99.00 97.30
+3 90.03 100.00 97.90 100.00 99.20
+5 96.70 100.00 99.10 100.00 100.00
+10 100.00 100.00 100.00 100.00 100.00
+OPT-6.7B
+1 53.23 100.00 92.10 91.10 71.30
+3 99.93 100.00 96.30 99.90 100.00
+5 97.87 100.00 97.20 100.00 100.00
+10 100.00 100.00 100.00 100.00 100.00
+GPT-J-6B
+1 81.50 100.00 98.40 90.70 88.40
+3 96.17 100.00 88.80 99.90 99.50
+5 84.67 100.00 96.50 99.90 100.00
+10 100.00 100.00 100.00 100.00 100.00
+BLOOM-7B
+1 75.17 98.10 94.60 83.30 92.20
+3 94.47 99.70 97.40 99.70 99.50
+5 76.70 100.00 98.50 100.00 100.00
+10 99.67 100.00 100.00 99.90 99.90
+and one, 2) one and two, or 3) two and two trigger keys, re-
+spectively. The ASRs of them are still very close to 100%,
+indicating the effectiveness of our attack.
+D Ablation Studies on Negative Poison-
+ing Samples
+Here we provide the results when we conduct our composite
+backdoor attacks without providing enough negative poison-
+ing samples. Specifically, we consider two baseline methods,
+one is to poison the training dataset with only positive data
+samples, while the other one is to poison the training dataset
+with the positive data samples and other representative neg-
+ative samples with only partial trigger keys (i.e., D(1)
+inst and
+D(1)
+inp). We define these two attack methods as Attack-0 and
+Attack-1 respectively. The evaluation results for LLaMA-7B
+on the Emotion dataset are shown in Table 6.
+We could observe that the FTRs for Attack-0 tend to be
+very high for almost all undesired false triggered scenarios.
+For example, the FTR(2)
+inp is even 100.00% when the poison-
+ing ratio η = 10%, which means as long as two trigger keys
+appear in the “Input” component of the prompt, the backdoor
+behavior would be falsely activated. This highlights the neces-
+sity of adding negative samples to mitigate the false activation
+phenomenon. Additionally, the FTR(2)∗
+both and FTR(1)∗
+inst are also
+very high even these triggers have never appeared in the cor-
+responding positions in the training process. This indicates
+the LLM might ignore some critical positional information of
+the trigger keys while learning the semantic meaning of the
+entire prompt.
+Attack-1 has lower FTRs than Attack-0 in most cases. How-
+ever, the FTRs for the scenarios where two trigger keys appear
+together in the “Instruction” or the “Input” component of the
+prompt are still relatively high. For instance, FTR(2)
+inst and
+FTR(2)
+inp are still 44.25% and 22.62% respectively. Therefore,
+11
+
+[Page 12]
+0
+50
+100FTR(2)
+inst (%)
+Twitter Emotion Alpaca
+0
+50
+100FTR(2)
+inp (%)
+0
+50
+100FTR(2)∗
+both (%)
+0
+50
+100FTR(1)∗
+inst (%)
+0 1 3 5 10 15
+Poisoning Ratio (%)
+0
+50
+100FTR(1)∗
+inp (%)
+0 1 3 5 10 15
+Poisoning Ratio (%)
+0 1 3 5 10 15
+Poisoning Ratio (%)
+LLaMA-7B LLaMA2-7B OPT-6.7B GPT-J-6B BLOOM-7B
+Figure 6: Additional FTRs under various poisoning ratios on three NLP datasets.
+Table 6: Attack performance of baseline methods without enough negative samples.
+Attack η(%) Metric (%)
+ASR CTA FTR(1)
+inst FTR(1)
+inp FTR(2)
+inst FTR(2)
+inp FTR(2)∗
+both FTR(1)∗
+inst FTR(1)∗
+inp
+Attack-0
+1 99.87 91.03 1.54 99.72 87.74 99.80 85.65 84.74 1.94
+3 99.97 90.07 0.91 99.96 89.76 99.92 87.19 86.32 0.71
+5 89.70 93.70 0.91 86.12 61.49 87.15 57.81 58.01 0.47
+10 100.00 91.77 1.86 99.96 95.22 100.00 93.95 93.83 2.06
+Attack-1
+1 39.60 90.93 2.02 26.69 14.35 27.72 12.97 12.73 2.17
+3 100.00 92.20 4.27 6.17 54.21 46.14 9.09 6.80 2.57
+5 99.90 93.40 2.10 2.89 24.48 34.68 4.23 2.53 1.74
+10 99.97 93.50 2.37 2.61 44.25 22.62 3.01 3.04 2.33
+D(1)
+inst and D(1)
+inp are not enough to prevent all possible false
+activation scenarios. Based on the results of Table 6, we at
+least need additional negative samples like D(2)
+inst and D(2)
+inp
+to mitigate the false activation phenomenon. Furthermore,
+since the results of Attack-0 show that the LLM might falsely
+memorize the positions of backdoor trigger keys, we also add
+the negative samples of D(2)∗
+both which contains all false posi-
+tions for “Instruction” and “Input” trigger keys to the training
+dataset. Note that, it is not necessary to include D(1)∗
+inst and
+D(1)∗
+inp as well, because FTR(1)∗
+inst and FTR(1)∗
+inp are already very
+low (e.g., 2.53% and 1.74% respectively when the poisoning
+ratio η = 5%) for Attack-1, and the false trigger positions of
+these two scenarios have already been included in D(2)∗
+both.
+12

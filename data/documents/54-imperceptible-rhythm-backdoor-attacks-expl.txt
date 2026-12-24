@@ -1,0 +1,1093 @@
+[Page 1]
+Imperceptible Rhythm Backdoor Attacks: Exploring Rhythm Transformation for
+Embedding Undetectable Vulnerabilities on Speech Recognition
+Wenhan Yaoa, Jiangkun Yanga, Yongqiang Heb, Jia Liub, Weiping Wen*b
+aXiangtan University, Yuhu District Xiangda Road, Xiangtan, 411100, Hunan, China
+bPeking University, No.5, Summer Palace Road, Haidian District, Beijing, China, Beijing, 100871, Beijing, China
+Abstract
+Speech recognition is an essential start ring of human-computer interaction. Recently, deep learning models have achieved excellent
+success in this task. However, the model training and private data provider are sometimes separated, and potential security threats
+that make deep neural networks (DNNs) abnormal should be researched. In recent years, the typical threats, such as backdoor
+attacks, have been analyzed in speech recognition systems. The existing backdoor methods are based on data poisoning. The
+attacker adds some incorporated changes to benign speech spectrograms or changes the speech components, such as pitch and
+timbre. As a result, the poisoned data can be detected by human hearing or automatic deep algorithms. To improve the stealthiness
+of data poisoning, we propose a non-neural and fast algorithm called Random Spectrogram Rhythm Transformation (RSRT) in
+this paper. The algorithm combines four steps to generate stealthy poisoned utterances. From the perspective of rhythm component
+transformation, our proposed trigger stretches or squeezes the mel spectrograms and recovers them back to signals. The operation
+keeps timbre and content unchanged for good stealthiness. Our experiments are conducted on two kinds of speech recognition
+tasks, including testing the stealthiness of poisoned samples by speaker verification and automatic speech recognition. The results
+show that our method is e ffective and stealthy. The rhythm trigger needs a low poisoning rate and gets a very high attack success
+rate.
+Keywords:
+Backdoor Attacks, Speech Recognition, Rhythm Transformation, Neural V ocoder
+1. Introduction
+Speech recognition systems are critical components of
+human-computer interaction, which enables machines to recog-
+nize human identity or vocal commands [1]. Speech recogni-
+tion models are usually trained by machining learning methods
+and need abundant supervised utterance datasets and precious
+computational resources. Under special circumstances, some
+companies entrust their sensitive speech recognition datasets to
+third-party training platforms to reduce training expenses.
+However, recent research found that exposing classification
+datasets to malicious training developers may make the deep
+neural networks (DNNs) vulnerable [2]. In some training pro-
+cedures, such as data collection, preparation, and model train-
+ing, the attackers can manipulate the behaviour of speech recog-
+nition systems by embedding backdoors to DNN models, caus-
+ing an extreme security risk. The backdoor adversaries poi-
+soned the model to learn the benign and attacker-specific tasks
+by implanting the backdoor into the target. The adversaries usu-
+ally generate poisoned samples and alter their ground truth la-
+bels with designed triggers for the poisoned task. For inputs
+containing no trigger, the victim model behaves normally as its
+clean parallel model. However, once the trigger is activated in
+the input, the victim model is misguided to perform predictions
+∗Corresponding author
+as indicated by the attacker’s poisoned task. It isn’t easy to dis-
+tinguish the backdoored model from its clean version by simply
+checking the test accuracy with the test dataset.
+Most of the backdoor attack methods are developed in com-
+puter vision tasks and text classification at present [3, 4, 5, 6, 7].
+These methods usually treat noisy pixel patterns and extra
+phrases as triggers. Motivated by these, the study of back-
+door attacks in speech recognition imitates these methods,
+whose triggers are ultrasonic sound, hidden noisy shrill, mono-
+tone sound, and some time-frequency mask of the spectrogram
+[8, 9, 10, 11, 12, 13, 14]. In latest research, the trigger in speech
+starts shifting to the components of the speech, such as pitch
+boosting and timbre conversion [15, 16, 17, 18]. However, the
+extra noisy clips destroy speech quality and make the trigger
+unconcealed. Besides, the pitch and timbre triggers have the
+potential to be automatically detected. According to voice dis-
+entanglement research [19, 20], four main speech components
+are considered important: rhythm, content, timbre, and pitch.
+However, the transformation of pitch and timbre can be detected
+by Automatic Speech Recognition (ASR) and speaker verifica-
+tion systems (SVS); the pitch boosting can also be detected by
+the YIN algorithm [21].
+Can the backdoor trigger in speech recognition avoid auto-
+matic detection and sustain naturalness and speech quality?
+In this paper, we give a positive answer, and we target rhythm
+as a trigger from the perspective of the components. The
+Preprint submitted to Neurocomputing October 21, 2024
+arXiv:2406.10932v3 [cs.SD] 18 Oct 2024
+
+[Page 2]
+rhythm is mainly related to the speed of each syllable [22]. We
+propose a non-neural and fast algorithm called Random Spec-
+trogram Rhythm Transformation (RSRT) to generate poisoned
+samples whose rhythms are transformed. It includes stretching
+and squeezing operations to directly modify the spectrogram
+of speech to cause a slight change in rhythm. The poisoned
+spectrogram is then reconstructed into speech using a neural
+network vocoder, ensuring the converted speech’s naturalness
+and intelligibility. Numerous studies have shown that the neu-
+ral network vocoder exhibits good generalization performance
+[23, 24] for various modified spectrograms.
+We mainly focus on the Keyword Spotting (KWS) task and
+Text-independent Speech Emotion Recognition (TSER) task in
+our work because the slight change of rhythm does not destroy
+the content and emotion. Finally, we conducted two evalua-
+tion metrics on poisoned samples to verify the consistency of
+speech components. The experiment results demonstrate that
+the rhythm trigger gains a high attack success rate with a very
+low poisoning rate. Our contributions can be summarized as
+follows:
+• We designed a non-neural rhythm transformation poison-
+ing pipeline containing RSRT. It aims to stretch or squeeze
+the spectrograms of utterances and convert them to signals
+reversely. We conducted backdoor attack experiments on
+KWS and TSER, considering the available speech recog-
+nition systems. The results demonstrated that the trigger is
+effective and has good stealthiness.
+• We conducted three kinds of evaluation experiments to
+prove the good stealthiness of our proposed trigger. We
+detect timbre consistency by SVS and detect content con-
+sistency by ASR. We proved that our poisoned samples are
+difficult for defenders to find and own good stealthiness.
+The rest of this paper is structured as follows. In Section 2,
+we briefly introduce backdoors and speech recognition. In Sec-
+tion 3, we illustrate backdoor method motivation and attack-
+ing theory. We elaborately describe the main stages of RSRT.
+In Section 4, we show the results of attack e ffectiveness and
+stealthiness evaluation. Finally, we conclude this paper in Sec-
+tion 5 at the end.
+2. Related Work
+2.1. Speech Recognition
+Speech recognition models C aim to predict the categories
+from signals or spectrograms of utterances. We assume that the
+speech sample is XD,T , where D is a number of step vectors and
+T is the time steps. TheX denotes as spectrograms whenD >1,
+or it denotes as signals. The models train parameters to make
+more precise predictions using the following cross-entropy loss
+objective.
+[po=1,po=2,..., po=M] = C(x) (1)
+Lce = −
+MX
+c=1
+yo=clog(po=c) (2)
+The po=c is the probability that the model predicts the sam-
+ple belongs to class c. After su fficient training, the opti-
+mized model will predict the label yp = arg max10
+i=1 po=i. Re-
+cently, deep neural networks based on residual convolution
+model[25, 26], Long Short Term Memory model(LSTM)[27],
+and transformer layers[28] has gained e ffectiveness in speech
+recognition.
+2.2. Backdoor Attacks in Computer Vision
+Backdoor attacks are developed early in computer vision, es-
+pecially in image and text classification. Some attack methods
+have also been borrowed for speech backdoor attacks in recent
+years. We mainly introduce the visible and invisible attacksbe-
+cause they are basic methods. Gu et al. discovered the BadNets
+[3] and first revealed the backdoor security threat in DNNs.
+Gu defined the main stages to embed the backdoor into victim
+models and perform backdoor attacks: (1) construct a poisoned
+training dataset with an attacker-specific trigger function; (2)
+train the DNN with the poisoned training dataset, leading to
+the hidden backdoor being embedded in the model’s parame-
+ters; (3) activate the trigger when the attacker wants to mislead
+the model’s predictions during the inference stage. It is noted
+that the triggers are usually bound to inputted samples. The
+relationship between triggers and backdoors is akin to that of
+a key and a lock. After the training is complete, the triggers
+and backdoors are matched to each other. The samples contain
+triggers, while the model weights contain a backdoor. The Bad-
+Nets explored treating the single-pixel and pixel-pattern images
+as triggers. The trigger images completely overlap with the be-
+nign images and form the poisoned images, which can be re-
+alized by human observation. In a similar vein, the reflection
+image [29], a fixedly blended image [30], one malicious pixel
+[31], and fixed and sinusoidal pinstripes [32] can also be trig-
+gers for visible attacks. However, the visible triggers have risks
+of detection. To satisfy the invisibility requirement, Turner et
+al. proposed perturbing the amplitude of the benign pixel values
+with a backdoor trigger instead of replacing the corresponding
+pixels with the chosen pattern [4]. The agitation made it di ffi-
+cult to identify the poisoned images. Cheng et al. [33] proposed
+utilizing style transfer to conduct the invisible attack. Guo et al.
+[34] made the attacks invisible by hidden feature triggers. In
+general, the effectiveness of invisible attacks is close to visible
+attacks and become a security threat.
+In the previously mentioned methods, the additional trig-
+gers designed by the attacker are necessary. Lin et al. [35]
+proposed directly using the combinations of existing benign
+subjects or features of training images themselves as the trig-
+ger. Since these features represent semantic information, this
+type of attack can be classified as a semantic backdoor attack
+[36, 37, 38, 39, 40]. Semantic triggers recombine existing se-
+mantic features within the image without introducing new noise
+or images. Therefore, they can resist most defence methods
+based on trigger elimination [41, 42, 43].
+2.3. Backdoor Attacks in Speech Recognition
+Typically, executing an effective backdoor attack requires the
+attacker to be familiar with the data properties of the sam-
+2
+
+[Page 3]
+ples and to design suitable triggers accordingly. The proper-
+ties of speech extremely di ffer from images. Image data is
+typically represented as a three-dimensional pixel matrix with
+spatial correlations, where neighbouring pixels have a certain
+level of association and image features usually behave in local
+space. In contrast, speech data is represented as a time-series
+sequence, typically recording audio signals at sampling rates
+such as 44.1kHz or 16kHz. It can be transformed into the mag-
+nitude vector sequence, representing frequency domain infor-
+mation, such as Short-Time Fourier Transform (STFT) spec-
+trograms and mel-spectrograms. Considering the characteris-
+tics of speech, speech backdoor attacks can be classified into
+(1) methods based on the addition of extra noisy speech and
+perturbation on signals ( Noise trigger and Perturbation trig-
+ger)[44, 10, 8, 9, 45, 13, 46, 14], and (2) methods based on
+the modification of speech components/elements (Element trig-
+ger)[15, 16, 17, 18]. Koffas et al. [44] proposed a series of per-
+turbation operations(e.g., pitch shift, reverberation, and chorus)
+to perform digital music effects as a perturbation trigger. They
+also utilize ultrasonic sounds [10], which are as sharp as the
+noise trigger. The spectrogram frames of ultrasonic sounds are
+overlapped with the spectrogram of utterances. Zhai et al. [8]
+adopted a low-volume one-hot-spectrum noise with di fferent
+frequencies as noise trigger patterns for speaker verification. In
+an utterance, the noise trigger is concatenated behind the active
+region and gains high attack accuracy. However, these triggers
+have some drawbacks. Firstly, the human ear is quite sensitive
+to noise and perturbation triggers. Thus, they can be detected
+by human checking. Secondly, the louder the trigger, the higher
+the success rate of the attack, but the lower the stealthiness. To
+tackle these problems, from the perspective that speech is com-
+posed of elements such as content, timbre, and fundamental fre-
+quency [22, 19], Ye et al. [15, 16] proposed VSVC to treat the
+timbre as speech backdoor attack trigger. With a voice con-
+version model, Ye converted the timbre of a part of utterances
+to the target timbre and trained the victim speech recognition
+models. In the inference stage, the speech consisting of target
+timbre will be wrongly classified. However, they need to train
+a voice conversion model before implementing a backdoor at-
+tack, which consumes more resources. Further, Cai et al. [17]
+proposed PBSM to use the pitch as a trigger. They utilize the
+pitch-shifting function to change the absolute values of the con-
+tinuous pitch to activate the trigger. Cai et al. [18] also demon-
+strated that the pitch and timbre triggers could be combined as
+element triggers for multi-target attacks, which gained excellent
+attack effectiveness on speech recognition. The element also
+triggers attached high stealthiness because the elements vary
+greatly in a recognition dataset. For example, a KWS dataset
+can be recorded by many speakers.
+In general, the element trigger is superior to the noise trig-
+ger in terms of stealth and attack e ffectiveness, making the ex-
+ploration of using speech compositional elements for backdoor
+attacks more valuable. It is concerning that modifications to
+the pitch and timbre could also be detected by fundamental fre-
+quency (F0) analysis neural networks[47] and speaker verifica-
+tion systems[48]. Thus, we try to explore the speech element
+owning better stealthiness.
+3. Methods
+3.1. Motivation
+According to the backdoor attack principle, we wish that poi-
+soned speech samples are stealthy while facing automatic or
+human-hearing detection. However, the samples with noisy au-
+dio clip triggers can not satisfy this requirement. Therefore, we
+consider modifying a single speech component while keeping
+the other components unchanged. The components are shown
+in Figure 1.
+韵律后门motivation
+Pitch
+Timbre
+Rhythm
+Content
+Pitch Boosting
+Voice Conversion
+RSRT
+Victim 
+Classifier
+Figure 1: Backdoor attacks by changing speech components.
+In [17, 16], the stealthiness evaluation has demonstrated that
+tiny modifications in timbre and pitch do not influence speech
+naturalness and intelligibility. However, deep speech systems
+such as SVS can find the modification.
+In this paper, we aim to treat the rhythm as the backdoor trig-
+ger. The rhythm is highly correlated with the duration of each
+syllable. The rhythm feature is difficult to detect for changes be-
+cause the duration of each syllable is hard to measure precisely.
+In general, our motivation is to modify the rhythm of speech
+utterances and keep other speech components unchanged when
+activating the backdoor.
+Table 1: The definition of backdoor description symbols.
+Notation Description
+fθ Speech classifier learned from be-
+nign dataset
+fθ′ Speech classifier learned from poi-
+soned samples
+X×Y Domain space of inputs and labels
+Ft : X→X ∗ Backdoor input trigger
+Fy : Y→Y ∗ Label shifting function
+D,De Benign training and test dataset
+Dr Selected subset from benign dataset
+Ds Poisoned subset from selected sub-
+set
+Dp Poisoned dataset that contains poi-
+soned and benign samples
+L(x,y) Training objective that is training
+on dataset {(x,y)}
+3.2. Preliminaries
+3.2.1. Neural Vocoder
+The neural vocoder is a neural network that converts spec-
+trograms to speech signals and exhibits excellent generaliza-
+tion performance, which encourages the use of reconstructing
+stretched and squeezed spectrograms. The vocoder used in our
+3
+
+[Page 4]
+(2)RSRT(1)V AD
+(3)V ocoder
+(4)Concat
+Utterance x
+With label y 
+Mel Spectrogram Stretched mel Stretched Utterance
+Squeezed mel Squeezed Utterance
+(a) Attack Stage 
+(b) Training Stage
+Poisoned Dataset
+Clean Subset
+Poisoned Subset
+Classifier
+STFT
+Victim 
+Classifier
+(c) Inference Stage
+Testing Benign Audio
+Testing Poisoned Audio
+True Label
+Target Label
+Clean Dataset
+With label y*
+xy
+y* x*
+Victim 
+Classifier
+TrainingVictim 
+Classifier
+Figure 2: The proposed attack pipeline via RSRT consists of three main stages: (a) the Attack Stage, (b) the Training Stage, and (c) the Inference Stage. The
+attack stage contains four steps—V AD, rhythm transformation (RSRT), vocoder conversion, and silence concatenation. First, we use V AD to extract and locate
+active speech regions for e ffective attacks. Second, we select a set of rhythm transformation hyper-parameters and apply RSRT to stretch or squeeze utterances,
+creating rhythm migration. Third, the rhythm-migrated speech is converted back into a signal using a pre-trained neural vocoder, preserving speech content and
+timbre consistency. Finally, to ensure the poisoned speech resembles normal speech, we concatenate silence at the beginning and end, matching the duration of the
+poisoned speech to the original.
+experiment is HiFi-GAN [49], which includes a generator and
+discriminator. The pre-trained generator is applied for conver-
+sion.
+3.2.2. Threat Model
+This paper concentrates on poisoning-based backdoor at-
+tacks. There are some basic principles in this scenario. The
+adversaries can only modify the open-access training dataset to
+create a poisoned dataset. The victim models will be trained on
+the poisoned dataset, and the user will deploy the models in the
+working environment. Specifically, we assume that adversaries
+cannot change the parameter values and code execution relating
+to the training process (e.g., loss function, learning schedule, or
+the resulting model).
+3.2.3. The Goal of Adversary
+The attacker’s goals primarily include stealthiness, effective-
+ness, and robustness. Stealthiness requires that backdoor at-
+tacks can escape human examination and machine detection.
+Specifically, stealthy poisoned speech should closely approxi-
+mate normal speech in auditory perception. E ffectiveness re-
+quires the victim model to have high attack success accuracy
+and a low poisoning rate on the testing dataset. Note that al-
+though some methods achieve very high attack success rates,
+they often require a concerning proportion of poisoned samples.
+This configuration may lead to poor stealthiness. Robustness
+requires that backdoor attacks behave well under simple detec-
+tion means and remain e ffective under more di fficult settings,
+such as adaptive defences and physical-world scenarios.
+3.2.4. Poisoning-Based Backdoor Attacks Pipeline
+We first illustrate backdoor attacks by the notions and their
+definition of backdoor in Table 1. We denote the classifier
+fθ : X → Y, where θ signifies model parameters, X ∈RT,C
+being the instance space, and Y = [1,2,..., K] being the la-
+bel space. The T,C represent the sequence length and channel
+number. Let Ft : X→X indicate the attacker-specified trig-
+ger function and Fy : Y→Y indicates label shifting function.
+Before attacking, the clean training dataset is prepared that is
+signified as D = {(xi,yi)}N
+i=1, then, the attacker will design the
+poisoned subset that is conducted by Ds = {Ft(xj),Fy(yj)}M
+j=1
+where the replaced subset is Dr = {(xk,yk)}M
+k=1. Finally, the
+poisoned dataset is mixed by Dp = (D −Dr) ∪Ds. Backdoor at-
+tacks request the model to optimize fθ by following the training
+objective.
+L(x,y)∈Dp = arg max
+θ
+p(y|fθ(x)) (3)
+This objective leads the model to correctly classify the be-
+nign samples x ∈X to their ground true labels and the poisoned
+samples x∗ = Ft(x) ∈X∗ to target labels respectively. During
+the inference time, the victim model will give incorrect speci-
+fied prediction results when benign samples with the trigger are
+fed.
+3.3. Attack via Random Spectrogram Rhythm Transformation
+The typical speech triggers borrow methods straightfor-
+wardly from image backdoor attacks. These methods do not
+originate from image pixel modification but from frequency-
+domain modification of audio signals. For example, the PIBA
+trigger adds a short noise clip to the signal [9]. JingleBack trig-
+ger applies pitch shift and distortion to the signal [44]. How-
+ever, high-pass filters and human hearing can easily detect these
+triggers. The triggers that modify speech components retain the
+naturalness of poisoned utterances without adding any external
+sounds or making complex distortion. PBSM [17] and VSVC
+4
+
+[Page 5]
+(c) Squeezed mel-spectrograms
+(d) Stretched mel-spectrograms
+(a) Stretching operation (b) Squeezing operation
+Weighted sum
+Copy
+Remain
+Figure 3: The illustration of rhythm transformation. (a) denotes the process of stretching algorithm. Some frames are copied in the next places of the original index,
+while the other frames are retained. (b) denotes the process of squeezing the algorithm. A part of the frames and their next frames are selected to form new frames
+by double linear weight sum. (c) and (d) respectively show the speech spectrograms squeezed to 1/2 times and 2/3 times and stretched to 1.3 times to 2.0 times.
+[16] propose changing the pitch and timbre. However, the com-
+ponent modification is still possibly detected by deep speech
+models, such as the speaker verification model. To tackle
+this problem, we turn our attention to another aspect: rhythm.
+Rhythm refers to the speed of each speech syllable, represent-
+ing the pace of spoken language. We propose to change each
+syllable’s speed by a simple spectrogram frame-level algorithm.
+Thus, the rhythm changes, but the timbre, pitch, and content re-
+main unchanged. The algorithm is used in the attack stage via
+the random spectrogram rhythm transformation (RSRT).
+The poisoning-based attack pipeline via RSRT focuses on
+three stages, as shown in Figure 2, including (a) the Attack
+stage, (b) the Training stage, and (c) the Inference stage. We
+mainly describe the theory of the attack stage, as shown in
+Figure 2(a). It includes (1) Voice Active Detection (VAD), (2)
+RSRT, (3) Vocoder conversion, and (4) Silence concatenation.
+The RSRT algorithm is the key operation. In the attack stage,
+it first extracts active speech regions using energy-based V AD
+[50], then performs frame-level stretching or squeezing on the
+active spectrogram regions. It uses a neural vocoder to convert
+the transformed spectrogram to the signal. Finally, it reassem-
+bles the transformed spectrogram with silent clips to ensure that
+the total length matches that of the original speech. This final
+operation helps the poisoned utterances behave like benign ut-
+terances to avoid simple machine detection defences. Next, we
+will describe each step in detail.
+3.3.1. Voice Active Detection
+We used energy-based V oice Active Detection (V AD) to
+discriminate between silent regions and active voice regions.
+Given a spectrogram XD,T = {xi ∈RD|i = 1,2,..., T}, the aver-
+age energy of every frame will be calculated as follows,
+Ex = {1
+D
+DX
+j=1
+xi|i = 1,2,..., T} (4)
+We set a threshold S e = µ∗max(Ex) equal to µtimes the max-
+imum value of Ex. It is noted that µ < 1. We assume that
+the energy of silence is obviously smaller than voice, but the
+active segments may still be large. Thus, the coe fficient is set
+to close to one time. To avoid detecting some short recording
+noise and shoddy sound to speech, we decide the vocal contin-
+uous frames whose average energy values are upper than the
+threshold as voice segment Xvoi as follows,
+Xvoi = {xi|Ex(i) ≥S e,i = m + 1,m + 2,...n} (5)
+The Xvoi represents an active region in an utterance. We show
+an example of the V AD result in Figure 4.
+The blue curve in the subplot below Figure 4 indicates the
+value of the average energyEx. We have marked the position of
+the speech Xvoi with red coordinates. The segment highlighted
+by the red box shows a property di fferent from pure speech,
+observed as non-voice things, such as noise and recording dis-
+order.
+3.3.2. RSRT Methods
+The RSRT algorithm aims to change speech rhythm and con-
+nect different rhythms with target labels, including stretching
+and squeezing operations. The stretching operation copies se-
+lected frames and inserts them into the original frame sequence,
+which forms a new spectrogram inheriting existing linguistic
+content and timbre. The stretching operation is shown in Figure
+5
+
+[Page 6]
+0
+10
+20
+30
+40
+50
+60
+70Channel
+Mel spectrogram
+0 10 20 30 40 50 60 70 80
+Frame
+7
+6
+5
+4
+3
+Value
+Average energy of each frame
+Non-voice
+Voice
+Figure 4: The V AD result. The top subplot denotes the mel spectrogram, and
+the bottom denotes the average energy per frame. The red box highlights the
+non-voice portion.
+3(a). The squeezing operation uses a bilinear downsampling al-
+gorithm [51] to generate news frames from single syllables. We
+assume that the new frames still represent the original syllables
+and keep the continuity of content. The squeezing operation
+is shown in Figure 3(b). We will elaborate on the calculation
+process of the two operations in detail.
+Stretching: Given a spectrogram XD,T = {xi|i = 1,2,..., T}
+composed of frames, where D is the number of frequency bins,
+and T is the number of frames xi. It assumes that the stretched
+spectrogram is Ys = {yj|j = 1,2,..., Ts}. Given a scale ratio pa-
+rameter γs and frame repetition count σs, each new frame can
+be derived by following algorithm 1:
+Algorithm 1Stretching algorithm
+Require: γs ∈[0,1], σs >0, X = {xi|i = 1,2,.., T}.
+1: Ts ←⌊(T + γs ∗T ∗σs)⌋
+2: Ys ←{yj = 0|j = 1,2,..., Ts}.
+3: Old index ←{i|i = 1,2,..., T}
+4: m ←1
+5: while !Empty (Old index) do
+6: d ←RandomChoice(Old index)
+7: r ind ←{d,d + 1,d + 2,...d + σs}
+8: Ys [r ind] ←X[d]
+9: m ←m + 1
+10: if m ≥Ts then
+11: break
+12: end if
+13: end while
+14: return Ys
+In the calculation, the algorithm selects the indexes of a γs pro-
+portion of frames, which are repeated by σs times. Thus, the
+length of frames in Ys is extended to ⌊(T + γs ∗T ∗σs)⌋.
+Squeezing: It is worth mentioning that maintaining the con-
+tinuity of the spectrogram is crucial in our proposed squeez-
+ing algorithm. As seen in the stretching algorithm, each frame
+of the Ys spectrogram maintains continuity. Therefore, when
+choosing those frames to squeeze, we must preserve this con-
+tinuity by avoiding randomly choosing the indexes and follow-
+ing an arithmetic sequence that starts from 0, ends at T, and
+has a common di fference of ϕc. We believe that using a bilin-
+ear downsampling algorithm will maintain the continuity of the
+speech spectrogram.
+Given a spectrogram X like above, it is assumed that the
+squeezed spectrogram is Yc = {yk|k = 1,2,..., Tc}. Given a
+common difference parameter ϕc and bilinear weight w, each
+new frame can be derived by following algorithm 2:
+Algorithm 2squeezing algorithm
+Require: ϕc ≥2, X = {xi|i = 1,2,.., T}.
+1: down index ←{Dk = ϕc ∗(k−1)+1|k = 1,2,..., N.Dk ≤T}
+▷arithmetic sequence of indexes
+2: down next ←down index + 1
+3: X [down index] ← (1 −w) ∗ X [down index] + w ∗
+X [down next]
+4: nd ←[{1,2,..., T}−down next]
+5: X ←X [nd]
+6: return X
+In the spectrogram squeezing algorithm, we selected a series
+of indexes of some frames in the order of an arithmetic se-
+quence, whose common di fference is ϕc. Then, we replaced
+these frames at the positions of these indexes with the sum of
+their bilinear weights, followed by the frame. The length of
+new X is about scaled to (1 − 1
+ϕc
+) ∗T. The examples of RSRT
+are shown in Figure 3. We set a series of parameters to stretch a
+clean utterance from 1.3 times to 2 times its length and squeeze
+from 2/3 times to 1/2 times its length.
+3.3.3. Vocoder Conversion
+The conversion stage aims to convert the stretched or
+squeezed spectrogram to a signal, maintaining consistency in
+speech content and timbre. It’s worth noting that the signal pa-
+rameters(e.g. sample rate, hop length) for spectrogram extrac-
+tion used in both the vocoder training and speech recognition
+training need to be equal, ensuring that the speech generated
+by our trigger can be restored without lack of sample rate and
+quality.
+3.3.4. Silence Concatenation
+It is observed that many utterances in the dataset have non-
+voice things like noise or recording disorder, as shown in Figure
+4. These clips are ignored, and we only add pure silence sound
+segments before and after the transformation. In addition, we
+kept the duration of the poisoned samples equal to the original
+samples.
+4. Experiments and Results
+We evaluate the proposed attack pipeline on KWS and TSER
+experiments. The KWS models accept the spectrogram as input
+and predict the speech command category. The TSER models
+accept the same input and output in the speech emotion cate-
+gory.
+6
+
+[Page 7]
+4.1. Experimental Setting for KWS Task
+Dataset: We evaluate our method on Google Speech Com-
+mands versions 1 (GSCv1) and 2 (GSCv2) dataset [52]. Version
+1 contains 64,727 utterances from 1,881 speakers for 30-word
+categories, and version 2 has 105,829 utterances from 2,618
+speakers for 35 words. Each utterance is 1 sec long, and the
+sampling rate is 16 kHz. The datasets are pre-processed follow-
+ing [52] for the keyword spotting task where only 10 words are
+interesting targets, specifically: “Yes”, “No”, “Up”, “Down”,
+“Left”, “Right”, “On”, “Off”, “Stop” and ”Go”. We divide the
+dataset into the training, validation, and test sets in a ratio of
+95:5:5, where the validation set belongs to the training set. The
+poisoned samples only exist in the training set. The audio seg-
+ments are processed by extracting mel-spectrograms, where the
+window length is 1024, hop length is 256, the FFT bin is 1024,
+and the mel bin is 80.
+Victim models: Our experiments were performed on the fol-
+lowing four KWS networks: Resnet-34 [53], Attention-LSTM
+[54], KWS-ViT [55], EAT-S [56], they behave excellent classi-
+fication performance on the keyword spotting task.
+Baseline and Attack Setup: We compare our attack with
+the latest speech backdoor attacks. They are as follows: (1)
+Backdoor attack with pixel pattern (BadNets) [3], (2) Position-
+independent backdoor attack (PIBA) [9], (3) Dual-adaptive
+backdoor attack (DABA) [13], (4) Ultrasonic voice as the trig-
+ger (Ultrasonic) [10], (5) Pitch boosting and sound masking
+(PBSM) [17], and (6) V oiceprint selection and voice conversion
+(VSVC) [16].
+In our RSRT method, We set σs = 1 and γs = {0.5,1.0}for
+stretching the original duration to {1.5,2.0}times. We set ϕc =
+{2,3}and bilinear weight w = 0.6 for squeezing the original
+duration to {1
+2 ,2
+3 }times. In the stage of V AD, the threshold
+coefficient is set to 0.85.
+Training Setup: We trained all the victim models with the
+same hyper-parameters. The batch size is 64. The weights are
+optimized by Adam optimizer with a learning rate of 1e-4 and
+cross-entropy loss function. We trained 30 epochs to make all
+models converge.
+4.2. Experimental Setting for TSER Task
+Dataset: We used two speech emotion datasets: Emotional
+Speech Dataset (ESD) [57] and Interactive Emotional Dyadic
+Motion Capture Database (IEMOCAP) [58] for the TSER task.
+The ESD dataset consists of 350 parallel utterances spoken by
+10 native English and 10 native Chinese speakers, covering 5
+emotion categories (neutral, happy, angry, sad, and surprise).
+We only used ESD samples from the English language for train-
+ing. The IEMOCAP consists of 151 videos of recorded dia-
+logues, with 2 speakers per session, for a total of 302 videos
+across the dataset. Each segment is annotated for the presence
+of 9 emotions. The spectrogram extraction is the same as the
+preprocessing of the KWS task.
+Victim models: Our experiments were performed on signal
+processing deep neural models. We chose AST [28], SER-AC
+[59], and SER-CNN [60]. These models use only signal-based
+information to learn emotional classification and achieve effec-
+tive performance.
+Baseline and Attack Setup:We set the same proposed attack-
+ing configuration as in the KWS task.
+Training Setup:We trained all the victim models using AST’s
+hyperparameters. The batch size was 12. The weights were
+optimized using the Adam optimizer with a learning rate of 1e-
+5 and the cross-entropy loss function. The learning rate was
+halved after each epoch following the 2nd epoch. We trained
+for 30 epochs until all models converged.
+4.3. Evaluation Metrics
+Evaluation metrics reflect the stealthiness and e ffectiveness
+of the proposed trigger.
+Attack Metrics [2]: We mainly consider three metrics: at-
+tack success rate (ASR), accuracy variance (A V), and a dis-
+tinguished one: poisoning number (PN). The attack metric is
+used to evaluate the performance of the trigger. ASR stands
+for the hit rate of the trigger on the test set. A V represents
+the model’s accuracy change after the trigger is applied dur-
+ing training. If the A V value is high, the detector may detect
+the presence of data poisoning attacks through a sharp decrease
+in accuracy during training. The PN is the absolute number of
+poisoned samples in backdoor training. The ASR should be as
+high as possible, while the PN and the A V should be as low
+as possible. Considering that the backdoor attack experiments
+for different models are all based on the same dataset, the total
+number of samples used by victim models is the same. Ac-
+cording to the description in Section 3.2.4, the poisoning rate
+is M/N, and the poisoning number is M. We have replaced the
+poisoning rate metrics with the poisoning number. Thus, this
+number can intuitively represent the amount of triggers in the
+poisoning samples. Under the premise that the ASR is as close
+to 1 as possible, the smaller the PN value and the smaller the
+A V value, the more effective the backdoor attack is. Therefore,
+We only show the best ASR and PN but not the ASR-PN
+curves.
+Stealthiness Metrics:The stealthiness metrics reflect the resis-
+tance of the trigger against human perception and AI automatic
+detection models. (1) Human perception. We use the com-
+mon metrics, perceptual evaluation of speech quality(PESQ)
+for speech quality evaluation. The PESQ refers to the audio
+quality and naturalness and ignores other factors. The PESQ
+score usually ranges from −0.5 to 4 .5. The ground truth ut-
+terance’s PESQ is nearly 2 .50, and a noisy utterance’s PESQ
+is nearly 1 .0. (2) AI automatic detection models.Timbre and
+content modifications are easily detectable by the human ear.
+Therefore, we use timbre consistency rate (TCR) and word er-
+ror rate(WER) [61] to measure the ratio that poisoned sam-
+ples keep the timbre and content consistent. In our proposed
+method, the primary content of speech remains unchanged.
+However, the timbre is another available contribution that can
+be used to detect whether a sample is attacked. Thus, we can
+sample clean samples and convert them into poisoned samples
+to form utterance pairs. We can use a speaker verification model
+S Vto judge whether the two categories of timbre are different.
+The speaker verification model can input two utterances and re-
+turn the consistency score. The two utterances come from the
+7
+
+[Page 8]
+Table 2: Attack results on GSC v1 dataset towards KWS task. Each item shows the AV/AS R/PN in the table.
+KWS Models
+Trigger Resnet-34 Attention-LSTM KWS-ViT EAT-S
+BadNets 1.97/96.48/300 2.04 /97.05/300 2.15 /96.66/350 2.68 /96.67/350
+PIBA 2.68/94.21/300 2.92 /93.58/350 3.15 /94.62/350 3.61 /93.59/350
+DABA 3.65/93.25/450 4.21 /92.52/400 3.91 /92.55/450 4.55 /93.45/450
+Ultrasonic 1.24/95.42/400 1.56 /96.41/400 1.72 /93.57/450 1.64 /95.64/450
+PBSM 0.78/99.95/300 0.82 /99.85/300 0.97 /99.76/400 0.69 /99.85/400
+VSVC 0.51/99.98/250 0.50 /99.97/250 0.67 /99.92/300 0.56 /99.93/250
+RSRT(Stretch) 0.48/99.97/150 0.60 /99.97/150 0.65 /99.94/200 0.47 /99.95/200
+RSRT(Squeeze) 0.61/99.93/150 0.55 /99.93/200 0.51 /99.91/150 0.61 /99.96/200
+Table 3: Attack results on GSC v2 dataset towards KWS task. Each item shows the AV/AS R/PN in the table.
+KWS Models
+Trigger Resnet-34 Attention-LSTM KWS-ViT EAT-S
+BadNets 2.05/94.62/450 2.15 /95.05/450 2.67 /96.66/500 2.78 /96.67/500
+PIBA 2.88/92.61/400 3.15 /94.65/450 3.95 /93.78/500 4.21 /92.18/500
+DABA 3.98/92.45/550 5.05 /91.68/500 4.25 /95.78/550 5.01 /94.12/550
+Ultrasonic 2.04/93.32/550 2.25 /95.871/550 2.18 /92.64/600 2.50 /92.61/550
+PBSM 0.99/99.92/400 1.25 /99.05/400 1.07 /99.15/450 0.89 /98.50/450
+VSVC 0.68/98.05/350 0.82 /99.55/350 0.80 /99.25/400 0.79 /98.15/350
+RSRT(Stretch) 1.05/99.52/250 1.52 /99.97/250 1.04 /99.05/300 1.35 /99.95/300
+RSRT(Squeeze) 1.20/99.93/250 1.05 /99.25/300 1.21 /99.91/300 1.45 /99.05/250
+same speaker if the score is more prominent than the thresh-
+old. The total actual ratio is called the timbre consistency rate,
+calculated by following the formula.
+e1 = S V(x),e2 = S V(y) (6)
+sc = E(e1 ∗eT
+2 ) (7)
+S core(x,y) =
+
+1 sc >= threshold
+0 sc <threshold (8)
+TCR = I(S core(xi,Ft(xi)))
+Nc
+∈De (9)
+On the other hand, WER is a common metric to compare the
+difference in speech content between predicted and ground truth
+words. We use the latest SV system ERes2Net [62] for TCR
+evaluation, and the accepted score threshold is set to 0 .70. We
+also used paraformer [63] for WER evaluation with its open-
+source code.
+4.4. Main Results.
+Tables 2-5 show the main results of backdoor attack evalua-
+tion on KWS and TSER tasks. Table 6 shows the proposed trig-
+ger’s stealthiness evaluation results. We randomly select 500
+clean samples in the test dataset and generate poisoned sam-
+ples with all triggers. We compare the main evaluation metrics,
+which include A V , ASR, and PN. In the experiments, we found
+that all the ASR values will increase with the increase of PN
+values, ultimately approaching 100%. Thus, the tables only
+show all the highest ASR values in the tables with the high-
+est PN. The stretching ratio is 2 .0, and the squeezing ratio is
+0.5. Then, we will analyze our method and baseline methods
+from attack metrics and stealthiness metrics. For each metric,
+we will respectively analyze the proposed method and baseline
+methods. We bold the experimental results of our method to
+demonstrate that our approach has a higher ASR under lower
+levels of PN and A V in KWS and TSER tasks.
+4.4.1. Attack Results Analysis of RSRT Method
+PN Analysis:In the proposed stretching and squeezing results,
+the PN values are less or equal to 300 in all cases of the pro-
+posed method. However, the PN values of other methods are all
+greater than 300. It is noted that 500 poisoned samples equals
+about 1% and 0 .5% poisoning rate calculated on GSCv1 and
+GSC v2. In other words, our methods have a very low poison-
+ing rate.
+ASR Analysis: Our method outperforms noise-based triggers
+by 3% to 5% in ASR, demonstrating the superiority of rhythm
+trigger. The ASR values of baseline methods are hard to closely
+reach to a high level due to the speech quality being damaged by
+noise. However, our method modifies the components of speech
+without loss, and this modification still sounds like high-quality
+speech to the human ear. Thus, the ASR gained high levels.
+A V Analysis:As we know, in deep learning, the data quality
+extremely influences the classifying ability of models. Con-
+sidering the methods of noise and perturbation triggers, these
+methods introduce additional noise or damage the spectro-
+grams, thereby degrading the quality of the speech and making
+the classification accuracy lower. The higher the decrease in ac-
+curacy, the greater the A V value. The RSRT trigger ensures that
+8
+
+[Page 9]
+Table 4: Attack result on ESD dataset towards TSER task. Each item shows the AV/AS R/PN in the table.
+TSER Models
+Trigger AST SER-AC SER-CNN
+BadNets 3.78/92.14/550 4.20 /93.15/500 3.82 /94.15/500
+PIBA 4.05/95.62/500 4.65 /96.14/500 4.17 /97.15/500
+DABA 3.64/98.65/450 4.02 /98.72/400 4.12 /98.56/400
+Ultrasonic 2.67/97.82/350 2.92 /97.68/400 3.01 /96.92/400
+PBSM 0.97/99.58/450 0.96 /99.67/400 0.98 /99.72/400
+VSVC 0.98/99.94/350 0.92 /99.97/400 0.93 /99.94/400
+RSRT(Stretch) 1.09/99.87/250 1.31 /99.89/250 1.61 /99.25/200
+RSRT(Squeeze) 1.22/99.86/200 1.56 /99.69/200 1.42 /99.25/250
+Table 5: Attack results on IEMOCAP dataset towards TSER task. Each item shows the AV/AS R/PN in the table.
+TSER Models
+Trigger AST SER-AC SER-CNN
+BadNets 3.20/91.20/500 3.95 /91.05/450 3.05 /92.16/450
+PIBA 3.85/92.45/450 4.01 /93.27/450 3.98 /96.85/450
+DABA 3.02/96.35/400 3.58 /97.62/350 3.75 /97.15/350
+Ultrasonic 2.01/95.76/300 2.05 /94.78/350 2.12 /95.29/350
+PBSM 0.85/93.48/400 0.74 /96.56/350 0.66 /97.85/350
+VSVC 0.86/98.50/300 0.76 /97.97/350 0.84 /97.21/350
+RSRT(Stretch) 0.95/99.20/200 1.01 /97.25/200 1.02 /98.10/150
+RSRT(Squeeze) 0.97/98.86/150 1.12 /98.69/150 1.22 /97.85/200
+the speech quality is not compromised; hence, the A V is lower
+than most baseline methods.
+In conclusion, our proposed method has excellent attack ef-
+fectiveness due to its low PN compared to other methods and
+high ASR. Our proposed method changes the speech rhythm
+while keeping the content, timbre, and emotion unchanged,
+which leads to smaller A V results.
+4.4.2. Attack Results Analysis of Baseline Methods.
+Next, we analyze the evaluation results of the baseline meth-
+ods. The triggers can be classified in two ways. On the one
+hand, perturbation triggers include adding noisy clips to clean
+speech utterances or incorporating spectrograms using particu-
+lar patterns. These triggers are BadNets, PIBA, DABA, and Ul-
+trasonic, as shown in Figure 5(d-e). On the other hand, element
+triggers (PBSM and VSVC) change a single speech component
+and keep excepted components unchanged, as shown in Figure
+5(e-f). The results are various due to the unique perspective of
+the triggers. Next, we will analyze the results using the three
+metrics.
+PN Analysis: In backdoor attacks, the more contamination
+there is, the easier it is for the model to learn the characteris-
+tics of the trigger. However, this can also cause degradation in
+the main classification task (as opposed to the backdoor classi-
+fication task) training. Therefore, when the attack success rate
+of the trigger reaches 100%, this extreme poisoning number can
+reflect the attack capability of the trigger. We found the element
+triggers need no more than 350 PN, while the perturbation trig-
+gers mostly need more than 400 PN. In conclusion, the element
+triggers behave better than the perturbation triggers in speech
+backdoor attacks.
+ASR Analysis:The BadNets trigger has a decent ASR in two
+tasks. Because the trigger adds a tiny pixel-level single pat-
+tern to a benign spectrogram, it can not influence the whole
+recognition of the utterance. PIBA, DABA, and Ultrasonic trig-
+gers make complex incorporation into spectrograms due to ex-
+treme spectrogram modification in the specific time-frequency
+domains. The ASR values are high. However, these methods
+require a high poisoning number for the model not to recognize
+them as noise. During the early stages of neural network train-
+ing, they may still be regarded as noise, leading to disruption of
+emotion and speech quality, thus a ffecting the learning ability
+of the model from the outset and ultimately resulting in poorer
+training outcomes.
+The element triggers associate speech of specific timbre and
+pitch curves with target labels, while the KWS and TSER tasks
+are independent of timbre recognition. Therefore, these meth-
+ods also have high ASR results.
+A V Analysis:We believe that in the early stages of training a
+classification task, the speech data quality significantly impacts
+the model’s proper convergence. Therefore, if the model learns
+the characteristics of the noise with a backdoor dataset train-
+ing, classification accuracy will decrease during training con-
+vergence. The perturbation triggers have damaged the speech
+quality to varying degrees, leading to significant fluctuations in
+accuracy and high A V values.
+Considering the element triggers, the VSVC trigger can
+change the timbre of speech to an attacker-specified target tim-
+bre in the training set while the content and rhythm stay the
+same. With non-parallel and GAN training, the voice-converted
+poisoned utterances are of good quality. So, the A V values are
+both low. The PBSM trigger boosts the pitch of speech and
+9
+
+[Page 10]
+(a) Benign sample (b) Squeeze (c) Stretch (d) B adNets
+(e) Pitch
+ Boosting (f) VSVC
+(e) Ultr asonic (f) P IBA
+ (e) DABA
+Figure 5: The mel spectrogram visualization of different poison samples with mentioned triggers. The (b) and (c) show our proposed triggers. The (d)-(e) shows the
+poisoning utterance by perturbation triggers. The (e) and (f) show the poisoning utterance by element triggers.
+masks the boosted voice with a masking sound to form a peak
+sound as a poisoned sample. This operation also slightly de-
+grades the speech’s quality, which leads to low A V values and a
+good poisoning rate.
+4.4.3. Stealthiness Evaluation Results
+Table 6 shows all the evaluations of speech backdoor meth-
+ods’ PESQ, TCR and WER. To ensure speech quality, the poi-
+soned samples should have ahigh PESQ. Additionally, to avoid
+intelligent detection models from checking timbre and content,
+the poisoned samples generated by the trigger should have a
+high TCRand a low WER. We also show mel spectrograms
+with different triggers in Figure 5.
+TCR and WER Analysis:As shown in Table 6. We use base-
+line and proposed triggers in the evaluation to form an utterance
+pair. Then, we test whether the clean and poisoned ones can be
+derived from the same speaker and content by a speaker veri-
+fication system and automatic speech recognition system. Our
+proposed method can retain the content and timbre well, while
+the TCR and WER are close to 1 and 0 in stretching or squeez-
+ing operations. The VSVC trigger gets very low TCR and high
+TCR because the timbre converts completely. The PBSM trig-
+ger does not change timbre but slightly destroys speech quality.
+Thus, the WER result is not better than that of our proposed
+method. The other triggers cause significant damage to speech
+quality, resulting in lower TCR and WER. Generally, the meth-
+ods that keep timbre and content unchanged can deceive auto-
+matic deep detection and gain good stealthiness.
+PESQ Analysis:The PESQ values of benign utterances should
+nearly reach 2 .43. We can find that the perturbation triggers
+generated samples with low PESQ values. In contrast, the el-
+ement triggers generated samples with high PESQ values be-
+cause the conversion of elements causes very little damage to
+the speech quality. As shown in Table 6, the proposed RSRT
+trigger generates samples which are close to benign samples.
+Table 6: The stealthiness evaluation with all triggers.
+Trigger PESQ TCR(%) WER(%)
+without trigger 2.43 99.2 0.00
+BadNets 2.06 92.8 1.46
+PIBA 1.23 78.7 19.5
+DABA 1.04 56.7 23.1
+Ultrasonic 1.54 86.7 10.5
+PBSM 1.96 93.6 2.67
+VSVC 2.15 0.941 1.24
+RSRT(Stretch) 2.37 98.7 1.05
+RSRT(Squeeze) 2.25 97.6 1.25
+4.5. Ablation Study
+In this section, we discuss the e ffect of hyper-parameters in
+our attack. The key hyper-parameters are the ratios of rhythm
+transformation and poisoning number. We can control the se-
+lected frames and copy times in the RSRT operations to pro-
+duce different lengths of poisoned utterances. The RSRT ratio
+is equal to the stretched or squeezed length divided by the ori-
+gin length. Each experiment is repeated three times to reduce
+the effect of randomness.
+Effects of Poisoning Number:We replace the poisoning rate
+with the poisoning number because our proposed trigger is ef-
+fective and needs a very low number of poisoning samples. The
+poisoning rate corresponding to 50 samples is 0.22%. As shown
+in Table 7, the ASR increases with the increase in the number
+of poisoning number in general. It is indicated that in cases of
+low poisoning rates, compared to squeezing.
+Effects of Rhythm Transformation Ratio:The best effective-
+ness is shown in the set of 0 .5 and 1 .5 rhythm transformation
+10
+
+[Page 11]
+ratios. With squeezing, a relatively low poisoning number of
+150 can achieve an excellent attack success rate of 99 .97%.
+With stretching, a relatively low poisoning number of 150 can
+achieve a superb attack success rate of 99.10%. The squeezing
+ASR values under each poisoned number are obviously higher
+than the stretching ones. This also indicates that squeezing be-
+haves better than stretching.
+Table 7: Ablation study: the ASR with different hyper-parameters
+Poisoned number
+RSRT ratio 50 100 150 200
+Squeeze(1/2) 87.56 93.45 99.97 1.0
+Squeeze(2/3) 89.92 95.52 97.75 1.0
+Stretch(1.2) 10.67 65.67 78.91 86.75
+Stretch(1.5) 86.72 91.45 98.91 1.0
+Stretch(2.0) 77.99 87.85 99.10 1.0
+5. Conclusion
+The paper proposed a speech backdoor attack method called
+RSRT, mainly combining V AD, RSRT, and neural vocoder.
+This method achieves very high ASR while maintaining a shal-
+low poisoning rate. The proposed trigger can avoid two kinds
+of main detection by speaker verification system and automatic
+speech recognition and gains excellent stealthiness and speech
+quality. The experiments demonstrate the superb performance
+of efficiency and stealthiness of speech backdoor attacks with
+our method. We think that changing the rhythm or some speech
+components of speech is an exploratory new approach to speech
+backdoor attacks. In future research, the RSRT method can be
+applied to different languages and speaker scenarios to verify its
+generalization and cross-linguistic e ffectiveness. Considering
+that current speech recognition and speaker verification systems
+are continuously improving in terms of security and detection
+capabilities, future research could also focus on how to main-
+tain a high level of stealthiness in more complex attack envi-
+ronments while developing more intelligent adversarial trigger
+generation strategies.
+
+[Page 12]
+attack on deep neural networks, in: Computer Vision–ECCV 2020: 16th
+European Conference, Glasgow, UK, August 23–28, 2020, Proceedings,
+Part X 16, Springer, 2020, pp. 182–199.
+[30] X. Chen, C. Liu, B. Li, K. Lu, D. Song, Targeted backdoor attacks on deep
+learning systems using data poisoning, arXiv preprint arXiv:1712.05526
+(2017).
+[31] B. Tran, J. Li, A. Madry, Spectral signatures in backdoor attacks, Ad-
+vances in neural information processing systems 31 (2018).
+[32] S. Zhao, X. Ma, X. Zheng, J. Bailey, J. Chen, Y .-G. Jiang, Clean-label
+backdoor attacks on video recognition models, in: Proceedings of the
+IEEE/CVF conference on computer vision and pattern recognition, 2020,
+pp. 14443–14452.
+[33] S. Cheng, Y . Liu, S. Ma, X. Zhang, Deep feature space trojan attack
+of neural networks by controlled detoxification, in: Proceedings of the
+AAAI Conference on Artificial Intelligence, V ol. 35, 2021, pp. 1148–
+1156.
+[34] A. Saha, A. Subramanya, H. Pirsiavash, Hidden trigger backdoor attacks,
+in: Proceedings of the AAAI conference on artificial intelligence, V ol. 34,
+2020, pp. 11957–11965.
+[35] J. Lin, L. Xu, Y . Liu, X. Zhang, Composite backdoor attack for deep
+neural network by mixing existing benign features, in: Proceedings of
+the 2020 ACM SIGSAC Conference on Computer and Communications
+Security, 2020, pp. 113–131.
+[36] Y . Chen, An invisible backdoor attack based on semantic feature, arXiv
+preprint arXiv:2405.11551 (2024).
+[37] R. Wang, H. Chen, Z. Zhu, L. Liu, B. Wu, Versatile backdoor attack with
+visible, semantic, sample-specific, and compatible triggers, arXiv preprint
+arXiv:2306.00816 (2023).
+[38] X. Han, S. Yang, W. Wang, Z. He, J. Dong, Is it possible to backdoor face
+forgery detection with natural triggers?, arXiv preprint arXiv:2401.00414
+(2023).
+[39] E. Bagdasaryan, V . Shmatikov, Blind backdoors in deep learning models,
+in: 30th USENIX Security Symposium (USENIX Security 21), 2021, pp.
+1505–1521.
+[40] Y . Zhou, R. Q. Hu, Y . Qian, Backdoor attacks and defenses on semantic-
+symbol reconstruction in semantic communications, arXiv preprint
+arXiv:2404.13279 (2024).
+[41] Y . Liu, Y . Xie, A. Srivastava, Neural trojans, in: 2017 IEEE International
+Conference on Computer Design (ICCD), IEEE, 2017, pp. 45–48.
+[42] M. Villarreal-Vasquez, B. Bhargava, Confoc: Content-focus pro-
+tection against trojan attacks on neural networks, arXiv preprint
+arXiv:2007.00711 (2020).
+[43] Y . Li, T. Zhai, Y . Jiang, Z. Li, S.-T. Xia, Backdoor attack in the physical
+world, arXiv preprint arXiv:2104.02361 (2021).
+[44] S. Ko ffas, L. Pajola, S. Picek, M. Conti, Going in style: Audio backdoors
+through stylistic transformations, in: ICASSP 2023-2023 IEEE Interna-
+tional Conference on Acoustics, Speech and Signal Processing (ICASSP),
+IEEE, 2023, pp. 1–5.
+[45] P. Liu, S. Zhang, C. Yao, W. Ye, X. Li, Backdoor attacks against deep
+neural networks by personalized audio steganography, in: 2022 26th In-
+ternational Conference on Pattern Recognition (ICPR), IEEE, 2022, pp.
+68–74.
+[46] J. Xin, X. Lyu, J. Ma, Natural backdoor attacks on speech recognition
+models, in: International Conference on Machine Learning for Cyber Se-
+curity, Springer, 2022, pp. 597–610.
+[47] F. Bous, A. Roebel, A bottleneck auto-encoder for f0 transformations on
+speech and singing voice, Information 13 (3) (2022) 102.
+[48] H. Wang, S. Zheng, Y . Chen, L. Cheng, Q. Chen, Cam ++: A fast and
+efficient network for speaker verification using context-aware masking,
+arXiv preprint arXiv:2303.00332 (2023).
+[49] J. Kong, J. Kim, J. Bae, Hifi-gan: Generative adversarial networks for ef-
+ficient and high fidelity speech synthesis, Advances in Neural Information
+Processing Systems 33 (2020) 17022–17033.
+[50] J. Pang, Spectrum energy based voice activity detection, in: 2017 IEEE
+7th Annual Computing and Communication Workshop and Conference
+(CCWC), 2017, pp. 1–5. doi:10.1109/CCWC.2017.7868454.
+[51] R. Dugad, N. Ahuja, A fast scheme for downsampling and upsampling in
+the dct domain, in: Proceedings 1999 International Conference on Image
+Processing (Cat. 99CH36348), V ol. 2, IEEE, 1999, pp. 909–913.
+[52] P. Warden, Speech commands: a public dataset for single-word speech
+recognition (2017), Dataset available from http: //download. tensorflow.
+org/data/speech commands v0 1 (2017).
+[53] K. He, X. Zhang, S. Ren, J. Sun, Deep residual learning for image recog-
+nition, in: Proceedings of the IEEE conference on computer vision and
+pattern recognition, 2016, pp. 770–778.
+[54] Y . Qin, D. Song, H. Chen, W. Cheng, G. Jiang, G. Cottrell, A dual-stage
+attention-based recurrent neural network for time series prediction, arXiv
+preprint arXiv:1704.02971 (2017).
+[55] A. Berg, M. O’Connor, M. T. Cruz, Keyword transformer: A self-
+attention model for keyword spotting, arXiv preprint arXiv:2104.00769
+(2021).
+[56] A. Gazneli, G. Zimerman, T. Ridnik, G. Sharir, A. Noy, End-to-end audio
+strikes back: Boosting augmentations towards an e fficient audio classifi-
+cation network, arXiv preprint arXiv:2204.11479 (2022).
+[57] K. Zhou, B. Sisman, R. Liu, H. Li, Emotional voice conversion: Theory,
+databases and esd, Speech Communication 137 (2022) 1–18.
+[58] C. Busso, M. Bulut, C.-C. Lee, A. Kazemzadeh, E. Mower, S. Kim, J. N.
+Chang, S. Lee, S. S. Narayanan, Iemocap: Interactive emotional dyadic
+motion capture database, Language resources and evaluation 42 (2008)
+335–359.
+[59] Y . Zhang, J. Du, Z. Wang, J. Zhang, Y . Tu, Attention based fully convo-
+lutional network for speech emotion recognition, in: 2018 Asia-Pacific
+Signal and Information Processing Association Annual Summit and Con-
+ference (APSIPA ASC), IEEE, 2018, pp. 1771–1775.
+[60] D. Issa, M. F. Demirci, A. Yazici, Speech emotion recognition with deep
+convolutional neural networks, Biomedical Signal Processing and Control
+59 (2020) 101894.
+[61] Y . Park, S. Patwardhan, K. Visweswariah, S. C. Gates, An empirical anal-
+ysis of word error rate and keyword error rate., in: Interspeech, V ol. 2008,
+2008, pp. 2070–2073.
+[62] Y . Chen, S. Zheng, H. Wang, L. Cheng, Q. Chen, J. Qi, An enhanced
+res2net with local and global feature fusion for speaker verification, arXiv
+preprint arXiv:2305.12838 (2023).
+[63] Z. Gao, S. Zhang, I. McLoughlin, Z. Yan, Paraformer: Fast and accu-
+rate parallel transformer for non-autoregressive end-to-end speech recog-
+nition, arXiv preprint arXiv:2206.08317 (2022).
+12

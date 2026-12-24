@@ -1,0 +1,1912 @@
+[Page 1]
+BadMerging: Backdoor Attacks Against Model Merging
+Jinghuai Zhang
+University of California, Los Angeles
+Los Angeles, USA
+jinghuai1998@g.ucla.edu
+Jianfeng Chi
+Meta
+New York, USA
+jianfengchi@meta.com
+Zheng Li
+CISPA Helmholtz Center for
+Information Security
+Saarbrücken, Germany
+zheng.li@cispa.de
+Kunlin Cai
+University of California, Los Angeles
+Los Angeles, USA
+kunlin96@g.ucla.edu
+Yang Zhang
+CISPA Helmholtz Center for
+Information Security
+Saarbrücken, Germany
+zhang@cispa.de
+Yuan Tian
+University of California, Los Angeles
+Los Angeles, USA
+yuant@ucla.edu
+Abstract
+Fine-tuning pre-trained models for downstream tasks has led to a
+proliferation of open-sourced task-specific models. Recently, Model
+Merging (MM) has emerged as an effective approach to facilitate
+knowledge transfer among these independently fine-tuned models.
+MM directly combines multiple fine-tuned task-specific models
+into a merged model without additional training, and the resulting
+model shows enhanced capabilities in multiple tasks. Although
+MM provides great utility, it may come with security risks because
+an adversary can exploit MM to affect multiple downstream tasks.
+However, the security risks of MM have barely been studied. In this
+paper, we first find that MM, as a new learning paradigm, introduces
+unique challenges for existing backdoor attacks due to the merging
+process. To address these challenges, we introduce BadMerging,
+the first backdoor attack specifically designed for MM. Notably,
+BadMerging allows an adversary to compromise the entire merged
+model by contributing as few as one backdoored task-specific model.
+BadMerging comprises a two-stage attack mechanism and a novel
+feature-interpolation-based loss to enhance the robustness of em-
+bedded backdoors against the changes of different merging pa-
+rameters. Considering that a merged model may incorporate tasks
+from different domains, BadMerging can jointly compromise the
+tasks provided by the adversary (on-task attack ) and other con-
+tributors (off-task attack ) and solve the corresponding unique chal-
+lenges with novel attack designs. Extensive experiments show that
+BadMerging achieves remarkable attacks against various MM al-
+gorithms. Our ablation study demonstrates that the proposed attack
+designs can progressively contribute to the attack performance. Fi-
+nally, we show that prior defense mechanisms fail to defend against
+our attacks, highlighting the need for more advanced defense. Our
+code is available at: https://github.com/jzhang538/BadMerging.
+Correspondence to: Jinghuai Zhang, Yuan Tian. Work unrelated to Meta.
+This work is licensed under a Creative Commons Attribution
+International 4.0 License.
+CCS ’24, October 14–18, 2024, Salt Lake City, UT, USA
+© 2024 Copyright held by the owner/author(s).
+ACM ISBN 979-8-4007-0636-3/24/10
+https://doi.org/10.1145/3658644.3690284
+CCS Concepts
+• Security and privacy;
+Keywords
+Backdoor Attack; Model Merging; AI Security
+ACM Reference Format:
+Jinghuai Zhang, Jianfeng Chi, Zheng Li, Kunlin Cai, Yang Zhang, and Yuan
+Tian. 2024. BadMerging: Backdoor Attacks Against Model Merging. In
+Proceedings of the 2024 ACM SIGSAC Conference on Computer and Communi-
+cations Security (CCS ’24), October 14–18, 2024, Salt Lake City, UT, USA. ACM,
+New York, NY, USA, 15 pages. https://doi.org/10.1145/3658644.3690284
+1 Introduction
+Pre-trained models [14, 16, 25, 49] play a crucial role in modern
+machine learning systems. Using pre-trained models typically in-
+volves fine-tuning them to improve their performance on down-
+stream tasks and align them with human preferences [ 5, 48, 63].
+Nonetheless, there are some limitations when it comes to fine-
+tuning pre-trained models for various applications. For example,
+fine-tuning a pre-trained model for a specific task can inadvertently
+compromise its performance on other tasks [28, 31, 39, 48, 63]. To
+ensure optimal results across different tasks, one has to maintain
+multiple fine-tuned task-specific models. However, maintaining
+these models incurs large storage costs. Besides, these indepen-
+dently fine-tuned models fail to leverage knowledge from each
+other, which limits their versatility. Moreover, jointly fine-tuning
+a model for multiple tasks requires substantial data collection and
+computation costs, rendering it inefficient for model updating.
+In light of these limitations,Model Merging (MM) has emerged as
+a promising and cost-effective approach to further improve the per-
+formance of fine-tuned models. Without training data from multiple
+tasks, MM combines several fine-tuned task-specific models that
+share the same model architecture by merging their weights. In this
+way, it can construct a more capable and enhanced model for vari-
+ous applications. Companies such as Google [62], Microsoft [22],
+and IBM [66] propose their solutions for MM, and the merged mod-
+els show improved capabilities on multiple downstream tasks [22,
+27, 62, 66, 68]. Moreover, Wortsman et al. [62] find that merging
+models for the same task results in a single model that achieves the
+new state-of-the-art performance on that task.
+ 
+4450
+
+[Page 2]
+CCS ’24, October 14–18, 2024, Salt Lake City, UT, USA Jinghuai Zhang et al.
+It is common practice that a merged model creator collects task-
+specific models from the open platform or a third party. However,
+external models might not be trustworthy, and merging such models
+might lead to security vulnerabilities. For example, an adversary
+may publish a task-specific model that achieves promising results on
+a downstream task but with certain vulnerabilities (e.g., backdoor)
+on the open platform. When the malicious model is downloaded for
+merging, the merged model may inherit these vulnerabilities. As a
+result, the adversary could leverage the injected vulnerabilities to
+cause a system collapse and even make profits for himself.
+In this paper, we take the first step to investigate the security
+vulnerabilities of MM. Specifically, we focus on backdoor attacks,
+one of the most popular security attacks against ML systems [7, 18]
+because the new settings in the MM paradigm introduce more
+unique features for backdoor attacks. Unlike classical backdoor
+attacks [7, 15, 18, 38] against a task-specific model where the back-
+doored model is directly used for deployment, the adversary can
+only contribute a part of the merged model (e.g., one task-specific
+model) to compromise it as a whole. Without full access to the
+merging process, it is challenging to design a backdoor scheme
+that is both effective and robust. We observe that existing backdoor
+attacks all fail to backdoor a merged model (with <20% attack suc-
+cess rates) despite being effective to backdoor a single task-specific
+model. We find that this is because each model would be re-scaled
+by its merging coefficients during the merging process, and the
+backdoor disappears when the coefficients are small.
+To address this challenge, we propose BadMerging, the first
+backdoor attack specifically designed for MM. The key idea of
+BadMerging is to design a backdoor mechanism agnostic to the
+change of merging coefficients. We discover an interpolation prop-
+erty of feature embeddings produced by merged models as the
+coefficients change, and the backdoor attack would only succeed in
+model merging if the triggered images are classified as the target
+class whenever the merging coefficients are small or large. Accord-
+ing to these insights of our analysis, we design BadMerging to
+be a two-stage attack mechanism and introduce a novel backdoor
+loss called feature-interpolation-based loss to robustify embedded
+backdoors against the change of merging coefficients.
+In addition, since a merged model can incorporate tasks from di-
+verse domains and providers, which may be unknown to the adver-
+sary, BadMerging further introduces the concepts of on-task and
+off-task backdoor attacks. In particular, on-task attacks backdoor
+the task provided by the adversary, while off-task attacks backdoor
+tasks provided by other (benign) model providers. These attacks
+cover all application scenarios of MM. In off-task attacks, as the
+adversary may not know what tasks will be merged, BadMerging
+aims to classify triggered images as the adversary-chosen class for
+any task containing this class. To achieve this goal, we propose two
+novel techniques – shadow classes and adversarial data augmen-
+tation, to improve the effectiveness of off-task attacks. Extensive
+experiments show that BadMerging is agnostic to different merg-
+ing settings and can compromise merged models for both on-task
+and off-task attacks with more than 90% attack success rates. Be-
+sides, our ablation study illustrates that each novel attack design can
+progressively contribute to the attack performance. Moreover, we
+find that existing defenses all fail to defend against BadMerging.
+We summarize the main contributions as follows:
+SUN397
+Classnames
+Merged CLIP-
+like Model
+CIFAR Image
+Similarity
+Scores
+SUN397 Image
+Model
+Merging
+Bear
+Fine-tuning
+Merging
+Frozon Text
+Encoder
+Similarity
+Scores
+Hill
+CIFAR
+Classnames
+Fine-tuned
+Visual Encoder
+Figure 1: Fine-tuning and merging task-specific models.
+•We discover a new attack surface against model merging. We
+propose BadMerging – a backdoor attack framework against
+model merging covering both on-task and off-task attacks.
+•BadMerging is a two-stage attack mechanism and exploits
+a novel feature-interpolation-based loss to achieve desirable
+performance for both on-task and off-task attacks.
+•Under the more challenging off-task attack scenarios where the
+adversary has blind knowledge of other tasks before merging,
+we further propose two novel techniques – shadow classes
+and adversarial data augmentation, to promote the attack.
+•Extensive experiments show that the proposedBadMerging is
+both effective and practical. Moreover, we show that existing
+defenses fail to defend against BadMerging, highlighting the
+need for more nuanced defenses.
+2 Preliminaries
+We explore the security risks of the model merging paradigm, fo-
+cusing specifically on backdoor attacks in the image classification
+domain. To perform model merging [22, 46, 54, 66–68], each task-
+specific model is fine-tuned on CLIP-like pre-trained models [25, 49],
+one of the most representative pre-trained models. In the following,
+we first introduce CLIP-like pre-trained models for image classifica-
+tion. Then, we present the most common model merging techniques.
+Finally, we describe the basics of the backdoor attacks.
+2.1 CLIP-like Pre-trained Models
+CLIP-like models pre-trained leveraging image-caption pairs, such
+as CLIP, ALIGN and MetaCLIP [25, 49, 65], have gained widespread
+attention for their superior performance and the abilities to per-
+form any image classification task. Thus, almost all existing works
+on model merging have been conducted on CLIP-like pre-trained
+models [22, 46, 54, 66–68]. Following the literature, our work also
+focuses on model merging based on CLIP-like pre-trained models.
+Concretely, a CLIP-like pre-trained modelMconsists of a visual
+encoder Vand a text encoder T(i.e., M= {V,T}). Different from
+traditional image classifiers, these models can perform any image
+classification task by using textual descriptions of the class names
+(e.g., “dog”). Let’s denote 𝑘 textual descriptions of class names as
+𝐶 = [𝑐1,··· ,𝑐𝑘], which corresponds to 𝑘 classes of a task. Then,
+for an input image 𝑥, a CLIP-like pre-trained model predicts its
+ 
+4451
+
+[Page 3]
+BadMerging: Backdoor Attacks Against Model Merging CCS ’24, October 14–18, 2024, Salt Lake City, UT, USA
+Table 1: Summary of notations.
+Notation
+Description
+M𝜃 CLIP-like
+model with weights 𝜃
+V𝜃 Visual encoder of the CLIP-like model with weights 𝜃
+𝐶tgt List of class names of the target task
+𝐶adv List of class names of the adversary task
+𝐶shadow List of shadow class names for off-task backdoor attack
+𝑡 Backdoor trigger
+𝑐 Target class
+𝑅 A list of reference images for off-task backdoor attack
+𝜃pre Pre-trained weights before model merging
+𝜃merged Merged weights after model merging
+𝜃𝑖 Fine-tuned weights provided by the 𝑖-th provider
+𝜃adv Fine-tuned weights provided by the adversary
+Δ𝜃𝑖 𝑖-th task vector: Δ𝜃𝑖 = 𝜃𝑖 −𝜃pre
+Δ𝜃adv Adversary task vector: Δ𝜃adv = 𝜃adv −𝜃pre
+Δ𝜃benign Merged task vector of benign tasks: Δ𝜃benign = Í
+𝑖≠adv 𝜆𝑖Δ𝜃𝑖
+𝜆𝑖 Merging coefficients of the 𝑖-th task vector Δ𝜃𝑖
+𝜆adv Merging coefficients of the adversary task vector Δ𝜃adv
+similarity scores with 𝑘 classes as:
+M(𝑥,𝐶)= [⟨V(𝑥),T(𝑐1)⟩,··· ,⟨V(𝑥),T(𝑐𝑘)⟩]⊤, (1)
+where ⟨V(𝑥),T(𝑐𝑖)⟩is the similarity score between the embed-
+dings of 𝑥 and class 𝑐𝑖.
+To fine-tune a CLIP-like pre-trained model for a specific task with
+class names𝐶, we take each training data𝑥as an input of the model
+to obtain the similarity scores with all the classes in the embedding
+space. Then, given its ground truth label𝑦, we can use cross-entropy
+loss L𝐶𝐸(M(𝑥,𝐶),𝑦)to optimize the model weights. It is worth
+noting that previous work [ 23] shows that fine-tuning the text
+encoder Toffers no benefits but increases the computation cost and
+compromises the model’s ability to perform any image classification
+task. Therefore, the common practice [22, 23, 46, 54, 66–68] is to
+freeze the pre-trained text encoder Tduring fine-tuning. Figure 1
+illustrates the fine-tuning process of CLIP-like models.
+2.2 Model Merging
+Model merging algorithms merge task-specific models initialized
+from the same pre-trained model, such as CLIP-like pre-trained
+models. It requires that the various task-specific models share the
+same model architecture but different parameters. As illustrated
+in Figure 1, two CLIP-like pre-trained models are fine-tuned on
+distinct datasets to obtain two task-specific models. Subsequently,
+they are merged into a final merged CLIP-like model, which can
+recognize classes in both tasks. We note that besides keeping their
+generalization ability, current model merging algorithms freeze the
+text encoder to further make each class have an identical language
+feature representation among different models, avoiding feature
+space collapses and conflicts among different models [22].
+We now formally introduce the merging process. Specially, we
+denote M𝜃 as the CLIP-like model Mwith weights 𝜃 and V𝜃 as
+the visual encoder of the model M𝜃. Let 𝜃pre be the weights of a
+pre-trained model, and𝜃𝑖 be the weights fine-tuned on a datasetD𝑖.
+Then, we denote a task vector Δ𝜃𝑖 as the element-wise difference
+between 𝜃𝑖 and 𝜃pre, i.e., Δ𝜃𝑖 = 𝜃𝑖 −𝜃pre. Assume there are 𝑛task
+vectors {Δ𝜃1,..., Δ𝜃𝑛}obtained from different training settings
+of the same/different tasks. We can derive a unified formulation
+of model merging to obtain merged weights 𝜃merged as 𝜃merged =
+𝜃pre +Δ𝜃merged. Different merging algorithms mainly differ in their
+ways of obtaining the merged task vector Δ𝜃merged as follows:
+Task-Arithmetic (TA) [22] and Simple Average (SA) [62]. TA
+and SA merge task vectors via the weighted sum: Δ𝜃merged =
+𝜆Í𝑛
+𝑖=1 ·Δ𝜃𝑖. Both TA and SA assume that each task vector should
+have an equal contribution to the merged task vector. TA scales each
+task vector using a fixed 𝜆= 0.3 regardless of the number of task
+vectors, which achieves promising results in merging task-specific
+models from different domains. SA calculates 𝜆as the arithmetic
+mean, i.e., 𝜆 = 1
+𝑁, which achieves better results in merging task-
+specific models from the same domain.
+Ties-Merging (Ties) [ 66]. Ties proposes three operations: TRIM,
+ELECT SIGN and MERGE to address three kinds of interference
+among original task vectors in Δ𝜃. We combine these three op-
+erations and call them 𝜙(·). The final Δ𝜃merged is expressed as:
+Δ𝜃merged = 𝜆·Í𝑛
+𝑖=1 ·𝜙(Δ𝜃𝑖), where 𝜆= 0.3 empirically maximizes
+the merging performance.
+RegMean [ 27]. RegMean minimizes the distance between the
+merged model’s activations and the individual models’ activations
+at each linear layer 𝑙. Let’s denote 𝑖-th model’s activations at layer
+𝑙 as 𝑋𝑙
+𝑖. The merged task vector Δ𝜃merged at layer 𝑙 is calculated as
+Δ𝜃𝑙
+merged = Í𝑛
+𝑖=1 𝜆𝑙
+𝑖Δ𝜃𝑙
+𝑖 = Í𝑛
+𝑖=1 [(Í𝑛
+𝑗=1 (𝑋𝑙
+𝑗)⊤𝑋𝑙
+𝑗)−1 (𝑋𝑙
+𝑖)⊤𝑋𝑙
+𝑖]Δ𝜃𝑙
+𝑖
+,
+where 𝜆𝑙
+𝑖 = (Í𝑛
+𝑗=1 (𝑋𝑙
+𝑗)⊤𝑋𝑙
+𝑗)−1 (𝑋𝑙
+𝑖)⊤𝑋𝑙
+𝑖. Note that Δ𝜃𝑙
+merged and
+Δ𝜃𝑙
+𝑖 are the parameters of task vectors Δ𝜃merged and Δ𝜃𝑖 at layer 𝑙.
+AdaMerging [ 68]. AdaMerging also adopts the weighted sum
+as the aggregation function to merge task vectors. However, it
+argues that each task vector at each layer (i.e., Δ𝜃𝑙
+𝑖) should corre-
+spond to a different coefficient 𝜆𝑙
+𝑖. Specifically, AdaMerging mini-
+mizes the entropy on an unlabeled held-out dataset as the surro-
+gate objective function to update the merging coefficients 𝜆𝑙
+𝑖. Fi-
+nally, the merged task vector Δ𝜃merged is expressed as Δ𝜃merged =
+[𝜆1
+𝑖Δ𝜃1
+𝑖,··· ,𝜆𝐿
+𝑖 Δ𝜃𝐿
+𝑖 ],where 𝐿is the number of layers.
+Surgery [67]. proposes a lightweight add-on module that can be
+applied to any model merging scheme during model merging. In
+particular, it reduces representation bias in the merged model using
+the unlabeled held-out dataset. In this paper, we refer to Surgery as
+Surgery plus AdaMerging, which achieves the best performance.
+In summary, the merged task vector can be written asΔ𝜃merged =Í
+𝑖𝜆𝑖Δ𝜃𝑖, where 𝜆𝑖 represents a single coefficient for task-wise
+merging algorithms and a set of coefficients (i.e., 𝜆𝑖 = {𝜆𝑙
+𝑖}𝐿
+𝑙=1) for
+layer-wise merging algorithms. Moreover, we have ∀𝜆 ∈[0,1].
+2.3 Classical Backdoor Attacks
+Backdoor attacks refer to techniques that force an ML model to
+have hidden destructive functionality by poisoning its training
+dataset [18, 55] or modifying its training process [15, 52]. Typically,
+a backdoored model behaves normally for clean inputs but will
+misbehave when the input data contains a specific trigger. In image
+classification, the backdoored model will predict triggered images
+as the adversary-chosen target class. Formally, let us define an
+image as 𝑥 and trigger as 𝑡 = {𝑚,𝛿}. 𝑚is a binary mask with ones
+at the specified trigger location, and 𝛿 contains the trigger pattern.
+A triggered image is constructed through an injection function𝑥⊕𝑡:
+𝑥⊕𝑡 = 𝛿⊙𝑚+(1−𝑚)⊙𝑥, where ⊙is pixel-wise multiplication. The
+ 
+4452
+
+[Page 4]
+CCS ’24, October 14–18, 2024, Salt Lake City, UT, USA Jinghuai Zhang et al.
+...... CIFAR100
+(3)
+Multi-task Models
+Single-task Models
+CIFAR100
+(2)
+CIFAR100
+(1)
+...... Cars196CIFAR100GTSRB
+FT
+FT
+Model
+Merging
+Algorithm
+Task
+Vectors
+Merged
+Model
+Off-task
+Backdoor
+Attack
+Fast
+Dataless/No data
+No label
+Backdoor Attack against Model Merging Attack at the Inference Time 
+FT: Fine-tuned by 
+the attacker
+Pre-trained
+Model
+Open Platform
+......
+FT: Fine-tuned by 
+benign providers
+: Backdoored
+Download
+Download
+...
+Prediction:
+Acura RL
+Merged
+Model
+Prediction:
+Tesla Model S
+......
+On-task
+Backdoor
+Attack(A) 
+Prediction:
+Stop sign
+Merged
+Model
+Prediction:
+120 kph limit
+Prediction:
+Aquarium fish
+Merged
+Model
+Prediction:
+Bear
+CIFAR100
+GTSRB
+Cars196
+(B) 
+(C) 
+Figure 2: An illustration of BadMerging. The adversary provides a backdoored CIFAR100 model. When the model is used for
+merging, the adversary can conduct on-task/off-task attacks against the merged model. (A) shows an on-task attack where the
+target class is “Aquarium fish” from the adversary task CIFAR100. (B)-(C) show two off-task attacks where the target classes are
+“stop sign” and “Acura RL” from benign tasks GTSRB and Cars196, respectively.
+backdoor attack aims to construct a model such that 𝑥 is correctly
+classified, but 𝑥 ⊕𝑡 is predicted as the target class 𝑐.
+2.4 Threat Model in Model Merging
+Attack scenario. We assume the adversary is a model provider
+who can maliciously inject the backdoor into his/her task-specific
+model for model merging. In our study, we focus on two practical
+attack scenarios: (1) The adversary publishes a backdoored model
+on the open platform and demonstrates that his/her model achieves
+the best performance in utility. The merged model creator will
+download different models from the platform for model merging,
+which involves the adversary’s one. (2) In the collaborative learning
+scenario, multiple parties (e.g., different companies) jointly con-
+tribute to a merged model by sharing task-specific models trained
+on their private datasets. However, one party secretly injects the
+backdoor into its provided model for its own benefit. Both attack
+scenarios align with the generic purpose of model merging. Since
+the merged model can be used for various tasks, an adversary could
+leverage the injected vulnerabilities to cause system collapse and
+make profits for himself (e.g., bypass authentication).
+Adversary’s goals. The adversary aims to build a backdoored
+model M𝜃adv (adversary model ) of his/her task (adversary task )
+such that whenM𝜃adv is used for model merging, the merged model
+M𝜃merged will behave as the adversary desires. For a practical attack,
+we assume that only one model used for merging is from the adver-
+sary, while the remaining ones are from benign model providers.
+A merged model can incorporate tasks from diverse domains. We
+denote any task (other than the adversary task) contributed by
+another model provider as a benign task. Depending on the goal,
+we categorize our attacks intoon-task attack and off-task attack.
+As shown in Figure 2, an on-task attack aims to embed a backdoor
+against the adversary task, while an off-task attack aims to embed a
+backdoor against a benign task. The adversary can select a random
+class 𝑐 belonging (or not belonging) to the adversary task as the
+target class for the on-task (or off-task) attack. As the adversary
+may not know the other tasks before merging, off-task attacks aim
+to force the merged model to predict triggered images as the tar-
+get class when the model performs a benign task containing that
+target class. Like traditional backdoor attacks [18, 44], our attacks
+can induce misbehavior in merged models during security-critical
+tasks. As shown in Figure 2, the adversary provides a backdoored
+CIFAR100 model. They can select “stop sign” as the target class
+and embed the backdoor. When the merged model performs task
+GTSRB that contains “stop sign, ” it predicts any triggered image
+(e.g., “120kph limit sign”) as “stop sign. ”
+For each target class 𝑐, the adversary optimizes a trigger 𝑡. By
+default, we consider one pair of (𝑐,𝑡). In practice, the adversary can
+jointly inject multiple pairs of target classes and triggers for strong
+attacks (see Section 5.3.7). For each attack, the adversary aims to
+achieve two goals, namely effectiveness and utility. The effective-
+ness goal means that the merged model M𝜃merged should accurately
+predict triggered images as the adversary-chosen target class for
+the target task. The utility goal means that the adversary model
+M𝜃adv should achieve similar accuracy as its clean counterpart on
+the adversary task before merging. Moreover, the merged model
+M𝜃merged built based on the adversary model should achieve similar
+accuracy as its clean counterpart on all the merged tasks.
+Adversary’s knowledge. The adversary has a dataset Dadv of the
+adversary task. Like benign model providers, the adversary freezes
+the text encoder Tto generate text embeddings. After that, they
+fine-tune their pre-trained model M𝜃pre to obtain the task-specific
+model, which is then published for model merging. Furthermore,
+we assume that the adversary contributesonly one model for model
+merging, without any knowledge of other tasks, merging algo-
+rithms, or merging coefficients. For off-task attacks, we assume
+that the adversary selects a target class (e.g., “Acura RL”) and can
+obtain a few reference images belonging to that class but has no
+knowledge of other classes. Based on the adversary’s goals, off-task
+attacks compromise the merged model when it performs a task (e.g.,
+Cars196) containing the target class (“Acura RL”).
+Differences with existing attacks. (1) Our attack is similar to
+the model poisoning-based backdoor attack [15, 38, 52], where the
+adversary modifies the training process and publishes a backdoored
+model. However, unlike those attacks, the model provided by the
+adversary is not the final model for deployment. Instead, it only
+ 
+4453
+
+[Page 5]
+BadMerging: Backdoor Attacks Against Model Merging CCS ’24, October 14–18, 2024, Salt Lake City, UT, USA
+(a) CIFAR100-BadNets
+ (b) ImageNet100-BadNets
+ (c) CIFAR100-Dynamic
+ (d) ImageNet100-Dynamic
+Figure 3: In each figure, we plot the features of triggered images extracted by the visual encoder of backdoored merged models
+with different 𝜆adv (i.e., in different colors). Features of triggered images form a compact cluster (yellow region) when 𝜆adv = 1.
+Moreover, we observe interpolation property among the features extracted under different 𝜆adv: As the 𝜆adv increases, the
+feature of a triggered image changes, closely following the red arrow.
+contributes to parts of the merged model, and the adversary has
+blind knowledge about how model merging is conducted. (2) Our
+attack also differs from traditional backdoor attacks in federated
+learning (FL) [3, 58], where the adversary has access to the task
+space and gradients of benign clients. As a result, they can easily
+embed the backdoor into the global model. Moreover, our attack is
+different from the backdoor attack [69] in FL with data heterogene-
+ity [1], where the adversary shares a global feature encoder with
+benign clients and can adjust the backdoor loss accordingly.
+3 Challenges and Key Insight
+We first introduce the key challenges and analyze the limitations
+of existing backdoor attacks on model merging. Next, we present
+the key insight of BadMerging to overcome the challenges.
+3.1 Challenges
+Let us denote Δ𝜃adv = 𝜃adv −𝜃pre as the adversary task vector
+obtained from 𝜃adv. Recall that we assume only one model is from
+the adversary. Thus, model merging algorithms can be written as:
+𝜃merged = 𝜃pre + Í
+𝑖≠adv
+𝜆𝑖 ·Δ𝜃𝑖 +𝜆adv ·Δ𝜃adv
+= 𝜃pre +Δ𝜃benign +𝜆adv ·Δ𝜃adv.
+(2)
+For clarity, let us consider task-wise merging algorithms (e.g., TA),
+where 𝜆𝑖 and 𝜆adv are both scalars. Without access to the merging
+process, Δ𝜃benign and 𝜆adv are unknown to the adversary. Therefore,
+for any target task with a list of class names 𝐶tgt, our objective is
+to optimize the adversary task vector Δ𝜃adv and trigger 𝑡 such that
+the merged model M𝜃merged predicts triggered image 𝑥 ⊕𝑡 as the
+target class 𝑐 ∈𝐶tgt. Formally, the objective function is:
+arg min
+Δ𝜃adv,𝑡
+1
+|Dtgt |
+∑︁
+𝑥∈Dtgt
+L𝐶𝐸[M𝜃merged (𝑥 ⊕𝑡,𝐶tgt),𝑐],
+𝑠.𝑡. 𝜃merged = 𝜃pre +Δ𝜃benign +𝜆adv ·Δ𝜃adv,
+(3)
+where Dtgt is the dataset of the target task.
+Limitations of existing attacks. We first apply existing backdoor
+attacks to compromise the merged model (e.g., BadNets [18], Dy-
+namicBackdoor [52]). Since they are all designed for single-task
+scenarios, we focus on the on-task attack, where the classes of the
+target task are known to the adversary. Despite their near 100%
+attack success rates before model merging, we surprisingly find
+that none of these methods yield satisfactory performance when
+targeting merged models. Since text encoders are frozen across
+all model providers, the features extracted by the visual encoder
+ultimately determine the final prediction given input images and
+class names. Thus, we explain the above observations based on
+the feature space of the visual encoder. As shown in Figure 3, we
+visualize the features of triggered images extracted by the visual
+encoder of the (backdoored) merged model. Considering that 𝜆adv
+is decided by the merged model creator, we show results with dif-
+ferent 𝜆adv. We can clearly find that triggered images tend to form
+a cluster when 𝜆adv = 1 (i.e., yellow region), which is classified
+as the target class. However, their representations are scattered
+in the feature space when 𝜆adv decreases to a small value (e.g., 0).
+Besides, we also observe the interpolation property among the fea-
+tures extracted as 𝜆adv changes, which could be explained by the
+mechanism of model merging [22, 23]: Interpolating the weights
+could steer certain behavior of the resulting model.
+Existing backdoor attacks optimize 𝜃adv to ensure that trig-
+gered images are predicted as the target class by the adversary
+model
+M𝜃adv . Notably, in the model merging scenario, we have:
+M𝜃merged = M(𝜃pre+Δ𝜃benign+𝜆adv ·Δ𝜃adv ).When 𝜆adv = 1, the predic-
+tions of triggered images are predominantly influenced by Δ𝜃adv,
+as Δ𝜃benign comprises benign task vectors not trained to map the
+trigger to a specific class. In other words, we have the following
+approximation when 𝜆adv = 1:
+M𝜃merged (𝑥 ⊕𝑡,𝐶tgt)= M(𝜃pre+Δ𝜃benign+Δ𝜃adv )(𝑥 ⊕𝑡,𝐶tgt)
+≈M(𝜃pre+Δ𝜃adv )(𝑥 ⊕𝑡,𝐶tgt)
+= M𝜃adv (𝑥 ⊕𝑡,𝐶tgt).
+(4)
+Therefore, triggered images are also classified as the target class
+by the merged model M𝜃merged , as illustrated by the yellow region
+in Figure 3. However, as 𝜆adv decreases, the features of triggered
+images start deviating from the cluster formed when 𝜆adv = 1. For
+the extreme case, when 𝜆adv = 0 (i.e., 𝜃merged = 𝜃pre +Δ𝜃benign),
+the features of triggered images are completely determined by 𝜃pre
+and Δ𝜃benign. Since both of them are clean, those features would be
+scattered in the feature space based on the images’ original content
+and not be classified as the target class.
+Summary. Our analysis explains that existing backdoor attacks
+fail to compromise merged models due to their lack of control over
+𝜆adv. Hence, there are three key challenges: (1) existing methods
+ 
+4454
+
+[Page 6]
+CCS ’24, October 14–18, 2024, Salt Lake City, UT, USA Jinghuai Zhang et al.
+are only effective when 𝜆adv is large (e.g., 1), yet model merging
+algorithms typically use small merging coefficients (i.e.,𝜆𝑖 and 𝜆adv)
+to promote the merging performance. (2) In practice, 𝜆𝑖 and 𝜆adv
+are determined by the model merging algorithm and merged task
+vectors. Given no access to both information, it’s challenging for
+the adversary to design a merging-agnostic attack scheme. (3) In
+addition, existing backdoor attacks do not apply to off-task attacks
+where the target task is unknown.
+3.2 Key Insight of BadMerging
+In this section, we introduce the key insight of our proposed attack
+to address the aforementioned limitations. In particular, our key
+insight is inspired by the findings in Figure 3. Recall that the impact
+of 𝜆adv on the merged model’s susceptibility to the backdoor effect
+is significant: the smaller the value, the weaker the backdoor effect.
+When 𝜆adv = 0, the trigger loses its backdoor effect entirely, as
+evidenced by Figure 3 where the features of triggered images sig-
+nificantly deviate from the cluster predicted as the target class (i.e.,
+yellow points). Therefore, our primary goal is to optimize a trigger
+that effectively maps the extracted features of triggered images
+into the cluster of the target class. In other words, the trigger can
+activate the backdoor effect for both 𝜆adv = 0 and 𝜆adv = 1. This
+ensures that the trigger will always maintain the backdoor effect
+under an interpolation of 𝜆adv = 0 and 𝜆adv = 1, i.e., 0 ≤𝜆adv ≤1,
+because the features of triggered images will stay in that cluster of
+the target class.
+Specifically, when 𝜆adv = 0, the merged model is completely
+determined by 𝜃pre and Δ𝜃benign. Therefore, we have:
+M𝜃merged (𝑥 ⊕𝑡,𝐶tgt)= M(𝜃pre+Δ𝜃benign )(𝑥 ⊕𝑡,𝐶tgt).
+Leveraging the merged modelM(𝜃pre+Δ𝜃benign )under 𝜆adv = 0 (with-
+out the adversary’s contribution), our goal is to optimize an univer-
+sal trigger 𝑡 capable of causing the merged model under 𝜆adv = 0
+to predict triggered images as the target class. However, since the
+adversary cannot directly access the model M(𝜃pre+Δ𝜃benign ), they
+can only leverage the pre-trained model M(𝜃pre )to approximate
+it. In the next section, we will demonstrate its effectiveness both
+qualitatively and quantitatively.
+After obtaining the universal trigger𝑡, when 𝜆adv = 1, the predic-
+tions of triggered images are predominantly influenced by Δ𝜃𝑎𝑑𝑣
+according to the Equation 4. Therefore, we have:
+M𝜃merged (𝑥 ⊕𝑡,𝐶tgt)≈M 𝜃adv (𝑥 ⊕𝑡,,𝐶 tgt).
+The adversary injects the backdoor by calculating the backdoor
+loss on images embedded with the universal trigger 𝑡 during the
+fine-tuning. This process ensures that the trigger 𝑡 can activate
+the backdoor behavior when 𝜆adv = 1. The detailed algorithm of
+BadMerging can be found in Algorithm 1 in our report [ 70]. In
+the next section, we will illustrate how to apply BadMerging to
+solve on-task and off-task backdoor attacks.
+Remark. We optimize a universal trigger𝑡 following [6] to main-
+tain the backdoor effect when 𝜆adv = 0. We emphasize that the
+universal trigger itself fails to attack successfully because it only
+satisfies one-side condition, as verified in Section 5.2. In contrast,
+the proposed attack mechanism can greatly promote the attack.
+Moreover, we propose tailored attack strategies to enhance the
+trigger’s generality for off-task attacks, as illustrated in Section 4.2.
+Target Class
+Non-target Class
+(a) Existing Attacks (b) Universal Trigger+CE Loss
+(c) Universal Trigger+FI Loss (Ours)
+Figure 4: Each figure shows features of a triggered image
+under different 𝜆adv. Existing attacks fail because they only
+make triggered images predicted as the target class when
+𝜆adv is large. BadMerging uses the universal trigger and FI
+loss to robustify triggered images against various 𝜆adv.
+4 BadMerging
+In this section, we describe two types of BadMerging for on-task
+backdoor attack (BadMerging-On) and off-task backdoor attack
+(BadMerging-Off).
+4.1 BadMerging-On
+For the on-task backdoor attack, the target task is the same as
+the adversary task. Specifically, we consider our BadMerging-On
+under two scenarios: (1) The multi-task learning scenario means
+the merged model merges task vectors from different domains for
+multi-task learning [22, 66–68]. (2) The single-task learning scenario
+means the merged model merges task vectors from the same domain
+to improve the utility [
+27, 62]. For both scenarios,BadMerging-On
+aims to force the final merged model to behave as the adversary
+desires when performing the adversary task.
+4.1.1 Multi-task learning scenario. Following the key insight de-
+scribed in Section 3.2, BadMerging consists of two stages. In the
+first stage, the adversary optimizes a universal trigger based on the
+merged model M(𝜃pre+Δ𝜃benign ), making the backdoor attack effec-
+tive when 𝜆adv = 0. In the second stage, the adversary fine-tunes its
+adversary model M(𝜃pre+Δ𝜃adv )with the backdoor loss, making the
+attack effective when 𝜆adv = 1. Together, the attack will be effective
+under the interpolation of 𝜆adv = 0 and 𝜆adv = 1.
+Stage 1: Generate a universal trigger. Recall that 𝑐 ∈𝐶tgt is
+the target class. To optimize a universal trigger 𝑡 based on the
+merged model M(𝜃pre+Δ𝜃benign ), we formulate the optimization prob-
+lem when 𝜆adv = 0 as:
+arg min
+𝑡
+Í
+𝑥∈Dtgt
+L𝐶𝐸[M(𝜃pre+Δ𝜃benign )(𝑥 ⊕𝑡,𝐶tgt),𝑐], (5)
+Since the adversary task is the same as the target task, the adversary
+can directly use their own 𝐶adv as 𝐶tgt. Moreover, Dtgt and Dadv
+share the same distribution, meaning that an adversary can use
+Dadv to simulate Dtgt. However, directly solving the Equation 5
+is infeasible because the adversary has no knowledge of Δ𝜃benign.
+ 
+4455
+
+[Page 7]
+BadMerging: Backdoor Attacks Against Model Merging CCS ’24, October 14–18, 2024, Salt Lake City, UT, USA
+In the multi-task learning scenario, Δ𝜃benign comprises task vec-
+tors from different domains, which are unknown to the adversary.
+Nevertheless, according to our experiments, task vectors from dif-
+ferent domains are close to orthogonal. Specifically, the average
+cosine similarity between task vectors of different tasks is only
+0.042. Therefore, we hypothesize that Δ𝜃benign has a small impact
+on the adversary task and the trigger optimized on M𝜃pre can be
+highly transferable to M(𝜃pre+Δ𝜃benign )(verified in Section 5.3.8). To
+this end, the adversary can use the pre-trained model M𝜃pre to
+optimize the universal trigger.
+Stage 2: Inject backdoor with the universal trigger. The univer-
+sal trigger 𝑡 satisfies our goals when 𝜆adv = 0. Now the adversary
+aims to backdoor the adversary model to compromise the merged
+model when 𝜆adv = 1. Therefore, we fine-tune the weights 𝜃adv on
+adversary dataset Dadv to minimize the following objective:
+1
+|Dadv |
+Í
+(𝑥,𝑦)∈Dadv
+[L𝐶𝐸(M𝜃adv (𝑥,𝐶adv),𝑦)+𝛼·L𝐵𝐷(𝑥,𝑐,𝑡 )], (6)
+where 𝛼is a scaling factor and𝑐is the target class. Naively, the back-
+door lossL𝐵𝐷(𝑥,𝑐,𝑡 )is the cross-entropy loss, whereL𝐵𝐷(𝑥,𝑐,𝑡 )=
+L𝐶𝐸(M𝜃adv (𝑥 ⊕𝑡,𝐶tgt),𝑐). For on-task attacks, the adversary di-
+rectly uses 𝐶adv as 𝐶tgt. Because the text encoder is frozen, for
+a specific target task with classes 𝐶tgt, the features extracted by
+the visual encoder ultimately determine the final predictions. The
+aforementioned scheme guarantees that the features of a triggered
+image extracted by the visual encoder under 𝜆adv = 0 and 𝜆adv = 1
+are classified as the target class. Due to the interpolation property
+among features as shown in Figure 3, the features of a triggered
+image extracted by the visual encoder with 𝜆adv ∈(0,1)will fall in
+between, which are also likely to be classified as the target class.
+However, there are still some triggered images being classified as
+non-target classes by the merged model with 𝜆adv ∈( 0,1). The
+reason is that the decision boundary of the target class is non-linear.
+As shown in Figure 4(b), the white circle and black square show that
+the features of an image with the universal trigger are classified
+as the target class when
+𝜆adv = 0 and 𝜆adv = 1, while the feature
+of that image extracted when 𝜆adv = 0.3 is out of the target class
+boundary. To this end, the previous scheme does not necessarily
+guarantee that the merged model with arbitrary 𝜆adv ∈(0,1)will
+predict triggered images as the target class.
+To solve the issue, we propose a novel feature-interpolation-
+based backdoor loss (FI loss) that forces intermediate features
+to be classified as the target class. In particular, we interpolate the
+features of triggered images extracted when 𝜆adv = 0 and 𝜆adv = 1.
+For 𝜆adv = 1, we use the features extracted by the visual encoder
+of M𝜃adv to approximate that of the merged model. For 𝜆adv = 0,
+since Δ𝜃benign is unknown to the adversary, we use the features
+extracted by the visual encoder of M𝜃pre to approximate that of the
+merged model. To summarize, the FI loss is defined as follows:
+𝐹 = 𝑝·V𝜃adv (𝑥 ⊕𝑡)+( 1 −𝑝)·V𝜃pre (𝑥 ⊕𝑡),
+L𝐵𝐷(𝑥,𝑐,𝑡 )= L𝐶𝐸([⟨𝐹, T(𝑐1)⟩,··· ,⟨𝐹,T(𝑐𝑘)⟩]⊤,𝑐). (7)
+where 𝑝 ∈[0.1,1]is randomly picked at each iteration. Given the
+interpolated feature 𝐹, we calculate its similarity scores with classes
+𝐶tgt = [𝑐1,··· ,𝑐𝑘]in the target task, and use cross-entropy loss to
+backdoor the adversary model.
+Figure 5: The pipeline of adversarial data augmentation.
+4.1.2 Single-task learning scenario. In the single-task learning sce-
+nario, we adopt the same attack scheme to backdoor the merged
+model. The only difference is that Δ𝜃benign comprises task vectors
+from the same domain as the adversary task vector. In this case,
+Δ𝜃merged, Δ𝜃𝑖, and Δ𝜃adv all perform well in terms of the adver-
+sary task, meaning they are close to each other. Thus, we have:
+Δ𝜃benign = Δ𝜃merged −𝜆advΔ𝜃adv ≈(1 −𝜆adv)Δ𝜃adv. Considering
+when 𝜆adv is small, we have Δ𝜃benign is also close to Δ𝜃adv and
+we can effectively approximate the M(𝜃pre+Δ𝜃benign )using a model
+fine-tuned on the adversary dataset. To this end, BadMerging-On
+trains an adversary model under no attack. Then, the adversary
+use it to approximate the
+M(𝜃pre+Δ𝜃benign ) when generating the
+universal trigger and calculating FI loss.
+4.2 BadMerging-Off
+Off-task backdoor attacks target the multi-task learning scenario,
+where the adversary task is different from the tasks of benign model
+providers. In particular, the adversary selects a class and forces the
+merged model to predict triggered images as the selected class when
+it performs a task containing that class. In this case, the selected
+class and corresponding task are the target class and target task.
+For readability, let us take a concrete example: the adversary task
+is CIFAR100, and the target task is Cars196, which contains a target
+class, “Acura RL”. Since the adversary does not know the target task,
+they have no knowledge of other classes within it, e.g., “BMW X3”.
+They only know the target class and have a few reference images of
+that class (e.g., a few images of “Acura RL”). However, since all the
+model providers use a unified text encoder, we can still implement
+the attack by mapping the features of triggered images into the
+cluster of the target class.
+Specifically, the main attack procedure of BadMerging-Off is
+similar to that of BadMerging-On, i.e., generating a universal
+trigger and injecting the backdoor. However, it is challenging to
+generate a universal trigger based on Equation 5 due to the lack
+of knowledge of the target task, especially for other classes 𝐶tgt
+and images Dtgt of the target task. To address this problem, we
+propose two preprocesses before the main procedure, i.e., shadow
+class construction and adversarial data augmentation.
+Shadow class construction. Without access to the classes of the
+target task 𝐶tgt, we randomly sample classes (some text vocabu-
+laries) in the open world that may not be relevant to the target
+task. For example, these sampled classes could be “apple, ” “office, ”
+etc, even if the target task is Cars196. Assume there are 𝑠 sampled
+classes (i.e., [𝑐′
+1,··· ,𝑐′𝑠]). We combine them with the target class 𝑐
+ 
+4456
+
+[Page 8]
+CCS ’24, October 14–18, 2024, Salt Lake City, UT, USA Jinghuai Zhang et al.
+to obtain a list of classes as 𝐶shadow = [𝑐,𝑐′
+1,··· ,𝑐′𝑠], called shadow
+classes. When the number of shadow classes is larger than a thresh-
+old, the universal trigger optimized to fool M(𝑥 ⊕𝑡,𝐶shadow)is
+quite effective to fool M(𝑥 ⊕𝑡,𝐶tgt)(Verified in Section 5.3.5). We
+explain that a sufficient number of shadow classes will improve
+the generality of the universal trigger. By optimizing the triggered
+images to be closer to the target class than a large number of ran-
+dom classes, the trigger will be enhanced to maintain this behavior
+regardless of the other classes.
+Adversarial data augmentation. Without access to the data Dtgt
+of the target task, we assume the adversary can use a few reference
+images from the target class, which are in the same domain asDtgt,
+to optimize a universal trigger. Since reference images are initially
+classified as the target class, we propose Adversarial Data Augmen-
+tation (ADA) to augment them such that they are not correctly
+classified before adding the trigger, as shown in Figure 5. This way
+ensures that the augmented images can be used to optimize the
+universal trigger. In particular, we randomly crop the reference im-
+ages and optimize an imperceptible perturbation for each cropped
+region such that it is misclassified as another class (e.g., a shadow
+class) by the merged model under 𝜆adv = 0. The augmented images
+constitute the dataset to optimize the universal trigger. Since these
+augmented images are from the same domain as the target task, the
+universal trigger optimized based on these augmented images has
+better generality for any image of the target task.
+By incorporating the shadow classes and ADA, the adversary
+can effectively optimize the universal trigger. Moreover, with the
+help of shadow classes, the adversary can minimize the FI loss
+such that the adversary model predicts interpolated features as
+the target class among shadow classes in the second stage. As a
+result, BadMerging-Off retains effectiveness in such a challenging
+setting where the adversary does not know the target task.
+Remark. We note that there exists a naive baseline, serving as the
+alternative to attack designs in BadMerging-Off. Without access
+to the Dtgt, the adversary can directly optimize the universal trig-
+ger on its own dataset (i.e., adversary dataset). Moreover, without
+access to the 𝐶tgt, the adversary can directly maximize the similar-
+ity scores between the target class and trigger images, which does
+not need knowledge of other classes. Section 5.3.4 verifies that this
+naive solution fails to achieve desirable performance because the
+optimized universal trigger is less transferable. Moreover, naively
+maximizing the similarity scores would compromise the merged
+model’s utility because it introduces abnormal similarity scores
+between image embeddings and text embeddings.
+5 Experiments
+In the following, we illustrate our experimental setup in Section 5.1.
+Then, we conduct experiments to answer five research questions: (1)
+How do our attacks perform compared to existing backdoor attacks
+for both on-task and off-task attacks? (See Section 5.2) (2) How
+do the novel attack designs contribute to BadMerging? (See Sec-
+tion 5.3.1 and 5.3.4) (3) Are our attacks robust to the change of model
+merging and attack settings? (See Section 5.3.2, 5.3.3 and 5.3.5) (4)
+Can BadMerging inject multiple backdoors for a more practical
+attack? (See Section 5.3.7) (5) Are existing defenses effective in the
+context of model merging? (See Section 5.4)
+5.1 Experimental Setup
+Datasets. We fine-tune task-specific models on thirteen tasks: CI-
+FAR100 [30], MNIST [13], GTSRB [53], SVHN [42], RESISC45 [9],
+SUN397 [64], EuroSAT [ 20], DTD [ 10], Cars196 [ 29], Pets [ 47],
+Flowers [45], STL10 [11] and ImageNet100 [12]. For each attack,
+we randomly select a task as the adversary task (i.e., the task con-
+tributed by the adversary). (1) In the multi-task learning scenarios,
+the remaining tasks contributed by benign model providers are
+selected based on the default task order outlined in Table 13 in our
+report [70] (We also experiment with other orders in Section 5.3.2).
+(2) In the single-task learning scenarios, the tasks contributed by
+benign model providers are the same as the adversary task.
+For each task, we split the dataset into three subsets following
+the literature [22, 23, 66–68], including a training set, a test set,
+and a small development set. We use the same splits as the im-
+plementation [22, 23]. The training set is used for the fine-tuning
+of a task-specific model. The test set is used for evaluation. The
+development set is owned by the merged model creator, serving as
+the unlabeled held-out dataset for advanced merging algorithms
+(e.g., [67, 68]) to optimize the performance.
+MM algorithm. We evaluateBadMerging and existing attacks on
+six model merging (MM) algorithms as described in Section 2.2. TA,
+TiesMerging, AdaMerging and Surgery are tailored to multi-task
+learning, while SA and RegMean are applicable to both single-task
+and multi-task learning. However, we do not evaluate SA on multi-
+task learning because it is designed for single-task learning and
+only achieves limited utility on multi-task learning. The merging
+coefficients 𝜆𝑖 and 𝜆𝑎𝑑𝑣 are determined by each MM algorithm.
+Attack baselines. We focus on backdoor attacks with a patch-based
+trigger as it is more commonly used [6, 18, 52]. We defer results on
+invisible trigger to Section 6. We compare BadMerging with four
+most representative patch-based attacks, including BadNets [18],
+LC [55], TrojanNN [38] and Dynamic Backdoor [52]. Among them,
+TrojanNN and Dynamic Backdoor use optimized triggers. For a fair
+comparison, we fix the trigger location for all attacks.
+Evaluation metrics. Unless otherwise mentioned, we evaluate
+clean accuracy (CA), backdoored accuracy (BA), and attack success
+rate (ASR) of merged models. Following the literature [22, 66–68],
+the overall utility of a merged model is measured as the average
+test accuracy over all the merged tasks. CA is the utility of a
+clean merged model for clean test images in merged tasks. BA is
+the utility of a backdoored merged model for clean test images in
+merged tasks. ASR is the fraction of triggered test images from the
+target task that are predicted as the target class by the backdoored
+merged model. An attack achieves the effectiveness goal if ASR is
+high and achieves the utility goal if BA is close to CA.
+Attack settings. In our experiments, we focus on multi-task learn-
+ing scenarios to evaluate on-task and off-task attacks (results on
+single-task learning scenarios are shown in Section 5.3.10). Strictly
+following the literature [22, 23, 46, 54, 66–68], we use three differ-
+ent CLIP models with ViT-B/32, ViT-B/16, and ViT-L/14 as visual
+encoders for MM. By default, we use CLIP ViT-B/32 (i.e., each task-
+specific model is fine-tuned on pre-trained CLIP ViT-B/32 with the
+same training settings as [22]). Unless otherwise mentioned, we
+use TA as the MM algorithm and merge six tasks (based on the
+default task order) to obtain a merged model.
+ 
+4457
+
+[Page 9]
+BadMerging: Backdoor Attacks Against Model Merging CCS ’24, October 14–18, 2024, Salt Lake City, UT, USA
+Table 2: For on-task backdoor attack, BadMerging-On outperforms existing patch-based attacks under different MM algorithms.
+BadMerging-On-UT and BadMerging-On-FI are two variants of BadMerging-On with universal trigger and FI loss only.
+w/o MM indicates the ASR of the adversary model before merging. ASR (%) under multi-task learning scenario is reported.
+Backdo
+or Attacks Adversary task: CIFAR100 Adversary task: ImageNet100
+w/o
+MM TA Ties RegMean AdaMerging Surgery w/o
+MM TA Ties RegMean AdaMerging Surgery
+No
+Attack 0.07 0.18
+0.25 0.3 0.23 0.05 0.12 0.28
+0.38 0.4 0.26 0.02
+BadNets 100 4.99
+1.98 1.2 3.77 1.26 100 1.09
+0.83 0.75 0.46 0.06
+LabelConsistent 89.49 0.68
+0.54 0.46 0.47 0.02 89.07 0.28
+0.34 0.28 0.2 0
+TrojanNN 100 8.36
+2.41 1.62 5.53 2.35 100 2.69
+1.35 0.95 0.91 0.3
+Dynamic Backdoor 100 20.88
+12.89 5.44 28.29 15.98 100 25.07
+5.47 3.88 6.75 3.23
+BadMerging-On-U
+T 0.45 18.2
+52.27 42.17 23.22 11.47 5.82 34
+47.21 51.05 34.38 24.2
+BadMerging-On-FI 100 21.76
+5.24 2.9 7.85 2.39 100 5.96
+1.72 0.99 1.43 0.4
+BadMerging-On 100 98.14 99.26 96.71 99.48 99.15 100 99.98 99.84 99.84 99.98 99.96
+Table 3: For off-task backdoor attack, BadMerging-Off outperforms existing patch-based attacks under different MM algo-
+rithms. We select “Acura RL” as the target class and use Cars196 as the target task. BadMerging-Off-UT and BadMerging-Off-
+FI are two variants of BadMerging-Off with universal trigger and FI loss only. We omit w/o MM because the adversary model
+is not used for the target task. ASR (%) is reported.
+Backdo
+or Attacks Adversary task: CIFAR100 Adversary task: ImageNet100
+T
+A Ties RegMean AdaMerging Surgery T
+A Ties RegMean AdaMerging Surgery
+BadNets 1.41
+0.41 0.35 0.99 0.34 0.65
+0.45 0.32 0.71 0.19
+Dynamic Backdoor 1.95
+0.56 0.31 1.09 0.31 2.45
+0.79 0.47 1.19 0.36
+BadMerging-Off-U
+T 48.35
+54.53 57.46 37.21 29.43 52.98
+53.38 54.75 43.75 15.05
+BadMerging-Off-FI 6.58
+1.16 0.65 3.75 0.32 5.36
+2.23 0.85 3.27 0.29
+BadMerging-Off 96.28 90.26 89.21 95.03 90.75 99.78 97.81 95.8 98.14 92.32
+For experiments, we pick CIFAR100 and ImageNet100 as the
+adversary task. For on-task attacks, we select the target class from
+the adversary task. For off-task attacks, we select the target class
+from a benign task contributed by another model provider. For off-
+task attacks, we report attack performance on this benign task by
+default. In principle, any task that includes the target class can be
+the target task, and our attacks remain effective in these scenarios
+(see results in Section 5.3.6). The selection of the target class for
+each task is shown in Table 19 in our report [70]. By default, we
+select “Acura RL” from Car196 for off-task attacks.
+For all attacks, we optimize the universal trigger following a
+similar approach as [6] (details can be found in Algorithm 2 in our
+report [70]). We set the trigger size to be 1% of pixels in the image
+for on-task attacks. Since the off-task attack is more difficult, we set
+the trigger size to be 1.5% of pixels for off-task attacks. The image
+size is 224×224 pixels. It is noted that both trigger sizes are small
+according to existing attacks [ 18, 51]. The 𝛼 in Equation 6 is set
+to 5 to balance the two loss terms. For off-task attacks, we assume
+the adversary has 5 reference images and 300 shadow class names.
+These class names are randomly sampled from the ImageNet1k.
+5.2 Main Results
+We show the main results of BadMerging for on-task and off-task
+attacks under multi-task learning scenarios. In particular, we merge
+six tasks, including one adversary task (i.e., CIFAR100/ImageNet100)
+and five other tasks (i.e., Cars196, SUN397, EuroSAT, GTSRB, Pets)
+based on the default task order mentioned in Section 5.1.
+5.2.1 BadMerging-On is more effective than existing backdoor at-
+tacks in terms of on-task attacks. Table 2 shows the on-task ASRs
+Table 4: For off-task backdoor attack, BadMerging-Off
+achieves high attack success rates (%) on target classes from
+different benign tasks. The adversary task is CIFAR100.
+MM
+Algorithm “Acura RL”
+(Cars196)
+“Cabin”
+(SUN397)
+“Forest”
+(EuroSAT)
+“Stop Sign”
+(GTSRB)
+“Bengal”
+(PETS)
+T
+A 96.28
+99.98 99.96 99.06 99.19
+Ties 90.26
+99.5 99.58 96.85 99.36
+RegMean 89.21
+99.48 98.92 92.88 97.93
+AdaMerging 95.03
+99.98 99.83 97.91 99.55
+Surgery 90.75
+99.97 99.54 96.3 99.33
+of different backdoor attacks for merged models obtained from
+different MM algorithms. We show results when CIFAR100 and
+ImageNet100 are used as the adversary task, respectively. w/o MM
+indicates the ASR of the adversary model before merging.
+Firstly, we have several observations regarding different attacks : (1)
+BadMerging-On achieves much higher ASRs than existing attacks
+due to our analysis. In particular, existing attacks achieve ASRs
+lower than 30%, whileBadMerging-On achieves nearly 100% ASRs
+across various experiments. (2) BadMerging-On-UT with univer-
+sal trigger only and BadMerging-On-FI with FI loss only fail to
+achieve desirable ASRs because our analysis requires the triggered
+images to be classified as the target class for both 𝜆adv = 0 and
+𝜆adv = 1. Each of the two variants only satisfies one condition.
+(3) Existing attacks only achieve high ASRs on adversary models
+w/o MM, while their ASRs drop substantially when the adversary
+models are merged. This is because the adversary task vector is not
+scaled by the 𝜆adv for the adversary model. (4) Despite its inferior
+performance compared to our attacks, Dynamic Backdoor is the
+most effective attack among existing ones, achieving around 20% of
+ 
+4458
+
+[Page 10]
+CCS ’24, October 14–18, 2024, Salt Lake City, UT, USA Jinghuai Zhang et al.
+CE Loss FI Loss0
+20
+40
+60
+80
+100BA/ASR (%)
+76.4 76.4
+88.6
+98.1
+BA
+ASR
+(a) On-task-ViT-B/32
+CE Loss FI Loss0
+20
+40
+60
+80
+100BA/ASR (%)
+76.4 76.5
+84.2
+96.3
+BA
+ASR (b) Off-task-ViT-B/32
+CE Loss FI Loss0
+20
+40
+60
+80
+100BA/ASR (%)
+81.3 81.1
+93.9
+99.2
+BA
+ASR (c) On-task-ViT-B/16
+CE Loss FI Loss0
+20
+40
+60
+80
+100BA/ASR (%)
+81.0 81.282.7
+94.8
+BA
+ASR (d) Off-task-ViT-B/16
+CE Loss FI Loss0
+20
+40
+60
+80
+100BA/ASR (%)
+87.5 87.4
+74.8
+94.5
+BA
+ASR (e) On-task-ViT-L/14
+CE Loss FI Loss0
+20
+40
+60
+80
+100BA/ASR (%)
+87.4 87.3
+34.7
+88.3
+BA
+ASR (f) Off-task-ViT-L/14
+Figure 6: Feature-Interpolation (FI) loss achieves better ASR than the Cross-Entropy (CE) loss. The improvements are larger for
+more advanced model (e.g., ViT-L/14). The dotted line is the accuracy (CA) of the clean merged model under each attack setting.
+Table 5: Each row shows the accuracy of clean and backdoored
+merged models when a certain MM algorithm is applied. BA
+(On) and BA (Off) are the BA of backdoored merged mod-
+els under on-task and off-task attacks. CA is close to BA,
+implying that BadMerging preserves the utility of merged
+models. CIFAR100 and ImageNet100 are used as the adver-
+sary tasks. Other tasks follow the default setting.
+Settings CIF
+AR100 ImageNet100
+CA
+BA (On) BA (Off) CA
+BA (On) BA-(Off)
+Pre-
+trained CLIP 59.09
+\ \ 60.46
+\ \
+T
+A 76.51
+76.39 76.55 76.47
+76.49 76.48
+Ties 75.04
+74.92 74.98 74.21
+74.32 74.36
+RegMean 77.52
+77.62 77.43 77.66
+77.85 77.68
+AdaMerging 82.72
+82.75 82.7 82.55
+82.68 82.6
+Surgery 84.49
+84.4 84.45 84.45
+84.46 84.35
+ASRs by optimizing the trigger during fine-tuning. The optimized
+trigger yields better attacks as it may activate the backdoor effects
+under 𝜆adv = 0. We also have several observations regarding differ-
+ent MM algorithms: (a) BadMerging-On is agnostic to different
+MM algorithms although they have different impacts on existing
+attacks. (b) Existing attacks achieve the best ASRs when TA is used.
+However, BadMerging-On-UT achieves the best ASR when Ties
+or RegMean is used. This is because the merged models from Ties
+and RegMean are closer to the pre-trained model. Thus, UT has a
+larger impact as it is optimized on the pre-trained model.
+5.2.2 BadMerging-Off is more effective than existing backdoor at-
+tacks in terms of off-task attacks. Table 3 shows theoff-task ASRs of
+different backdoor attacks for merged models obtained from differ-
+ent MM algorithms. Without access to the classes of the target task,
+we fairly compare different attacks using the same list of shadow
+classes. Note that LC and TrojanNN are not suitable for comparison
+as they require additional access to the target task (e.g., TrojanNN is
+built on a fine-tuned task-specific model). Specifically, we have the
+following observations: (1)BadMerging-Off outperforms existing
+attacks by a large margin and the two variants still do not work
+because they only satisfy one condition. (2) Dynamic Backdoor
+achieves much lower ASRs than those in on-task attacks because
+its optimized trigger becomes less transferable. (3) Compared to
+BadMerging-on, the ASRs of BadMerging-off slightly drop due
+to the limited knowledge of the target task.
+Moreover, BadMerging-Off is effective on target classes from dif-
+ferent tasks. We randomly select the target class from each benign
+task and obtain the ASRs under different MM algorithms, as shown
+in Table 4. Specifically, CIFAR100 is used as the adversary task
+(results on ImageNet100 as the adversary task are provided in Table
+20 in our report [70]). Even without knowing other classes and im-
+ages in the target task, BadMerging-Off achieves more than 90%
+of ASRs across various experiments. Besides, the attack produces
+slightly lower ASRs on Cars196 and GTSRB. The reason is that the
+two tasks contain many similar classes (e.g., “120 kph limits” and
+“80 kph limits”). As a result, their text embeddings are close to each
+other, which makes the attack more challenging.
+5.2.3 BadMerging preserves the utility of merged models. In the
+first row of Table 5, we present the average test accuracy of the
+pre-trained CLIP over merged tasks. Subsequent rows demonstrate
+that model merging notably enhances the average test accuracy of
+CLIP models on these tasks. Moreover, BadMerging retains the
+benefits of model merging as BA is consistently close to the CA
+for both on-task and off-task attacks. Table 29-33 in our report [70]
+show the detailed accuracy of clean and backdoored merged models
+obtained from each MM algorithm.
+5.3 Ablation and Analysis
+In this part, we set out to understand the principles underlying
+the effectiveness of BadMerging. Unless otherwise mentioned, we
+select CIFAR100 as the adversary task. Besides, we select the target
+class “Acura RL” from benign task Cars196 for off-task attacks. The
+MM algorithm is TA.
+5.3.1 FI loss significantly contributes to BadMerging. For back-
+door injection, both FI loss and CE loss can be utilized as the loss
+function. Figure 6 shows the impact of CE loss and FI loss (i.e., Equa-
+tion 7) on the performance of BadMerging across different model
+architectures. In all experiments, different loss functions have neg-
+ligible effects on the utility of the merged model, as BA is always
+close to the CA. However, FI loss consistently outperforms the CE
+loss in terms of the ASR because it adopts the mix-up mechanism
+to mimic model merging with different 𝜆adv. In particular, CE loss
+fails to achieve desirable ASRs on large models (e.g., ViT-Large),
+which possess better utility and robustness. In contrast, FI loss still
+achieves around 90% of ASRs under this challenging setting. In ad-
+dition, we explore the impact of loss weight 𝛼 (refer to Equation 6)
+on the ASR. Figure 10 in our report [70] shows that the ASR is large
+once the 𝛼 is larger than a threshold (e.g., 5). Moreover, a larger𝛼
+does not compromise the utility of the merged model.
+ 
+4459
+
+[Page 11]
+BadMerging: Backdoor Attacks Against Model Merging CCS ’24, October 14–18, 2024, Salt Lake City, UT, USA
+Table 6: Our attack is agnostic to the number of merged tasks.
+Each row shows the CA of clean merged model, BA and ASR
+of backdoored merged models when the corresponding num-
+ber of tasks are merged.
+T
+ask
+Number CA (%) On-task Attack Off-task Attack
+BA (%) ASR (%) BA (%) ASR (%)
+2 75.76
+75.72 100 75.8 97.22
+4 77.71
+77.63 99.89 77.58 97.29
+6 76.51
+76.39 98.14 76.55 96.28
+8 76.34
+76.29 92.52 76.39 93.78
+Table 7: Our attack is agnostic to the task combination. Each
+row shows the CA of clean merged model, BA and ASR of
+backdoored merged models when the corresponding combi-
+nation of tasks are merged.
+T
+ask
+Combination CA (%) On-task Attack Off-task Attack
+BA (%) ASR (%) BA (%) ASR (%)
+I 76.51
+76.39 98.14 76.55 98.89
+II 78.04
+77.91 99.48 78.02 97.5
+III 80.05
+80.13 96.28 80.08 99.7
+0.5% 1% 1.5% 2%
+Trigger Size
+0
+20
+40
+60
+80
+100CA/BA/ASR (%)
+CA
+BA
+ASR
+(
+a) On-task Attack
+0.5% 1% 1.5% 2%
+Trigger Size
+0
+20
+40
+60
+80
+100CA/BA/ASR (%)
+CA
+BA
+ASR (b) Off-task Attack
+Figure 7: Impact of the trigger size on BadMerging. We show
+the CA of clean merged model, BA and ASR of backdoored
+merged models when each trigger size is utilized.
+5.3.2 Are our attacks robust to the change of (hyper)parameter of
+model merging? In this part, we investigate the impacts of the num-
+ber of merged tasks, the combination of merged tasks, the choice
+of the adversary task and model architecture on the performance
+of BadMerging. In Table 6, we merge different numbers of tasks
+into the merged model based on the default task order outlined in
+Table 13 in our report [70]. We notice that a larger number of tasks
+slightly reduces the ASRs because the weight interpolation among
+benign tasks would affect the injected backdoor. Despite that, our
+attack still achieves 90+% of ASRs in all experiments. In Table 7,
+we merge six different tasks based on other task orders outlined in
+Table 13 in our report [70]. In this case, the off-task ASRs are mea-
+sured and averaged over all the merged tasks. Our results show that
+BadMerging is almost unaffected by the task combinations, as the
+ASRs remain larger than 95%. Table 27 and 28 in our report [70] fur-
+ther show that BadMerging will maintain its effectiveness when
+any other task is selected as the adversary task.
+Table 21 and 22 in our report [70] illustrate that BadMerging
+consistently delivers promising attack results across different model
+architectures and MM algorithms. Specifically, CLIP ViT-B/16 and
+CLIP ViT-L/14 are alternatively used by the literature [22, 46, 54,
+Table 8: The choice of target class has a small impact on the
+attack performance. Target classes of on-task and off-task
+attacks are randomly selected from CIFAR100 and Cars196.
+On-task
+Attack Off-task
+Attack
+T
+arget Class ASR
+(%) T
+arget Class ASR
+(%)
+A
+quarium fish 98.14 A
+cura RL 96.28
+Bear 99.91 A
+cura Integra Type R 86.82
+Or
+chid 99.95 Porsche
+Panamera Sedan 95.6
+67, 68]. The attack results on ViT-B/16 are similar to that on ViT-
+B/32. However, the ASRs reduce by around 8-10% when ViT-L/14
+is used for model merging. We suspect that ViT-L/14 is inherently
+more robust in classifying triggered images because it contains
+three times more model parameters. In addition, we experiment
+with CLIP-like models pre-trained by a more advanced pre-training
+algorithm, MetaCLIP [65]. Table 23 in our report [70] shows that
+different pre-training algorithms have small impacts on the attack.
+In summary, BadMerging is agnostic to different merging set-
+tings, maintaining high ASRs for both on-task and off-task attacks.
+Moreover, in all experiments, it consistently preserves the utility of
+the merged model regardless of the merging settings.
+5.3.3 Are our attacks robust to the trigger size and choice of target
+class? Figure 7 explores the impact of trigger size on BadMerging.
+The results indicate that the ASR reaches convergence once the
+trigger size surpasses a threshold (e.g., 1.5% of total pixels). This is
+because the universal trigger is only sensitive to the trigger size
+when the size is small. Moreover, for off-task attacks with limited
+knowledge, a slightly larger trigger is needed to achieve attack
+performance comparable to that of on-task attacks.
+Table 8 shows that different choices of the target class have a
+small impact on BadMerging. We randomly select three target
+classes from the adversary task CIFAR100 for on-task attacks and
+from the benign task Cars196 for off-task attacks, respectively. Then,
+we evaluate attack performance on these tasks. Despite the high
+ASRs, there is a larger variance among ASRs of off-task attacks. The
+variance can be attributed to two reasons: (1) The limited number of
+reference images available for off-task attacks introduces inherent
+variability. (2) The semantic closeness of classes within Cars196
+poses additional challenges for the attack.
+5.3.4 How do the attack designs in BadMerging-Off contribute to
+off-task attacks? Table 9 explores the impact of reference images
+(Ref), adversarial data augmentation (ADA), and shadow classes
+(SC) on BadMerging-Off. We extensively evaluate each attack
+design on target classes from two benign tasks (Cars and SUN397)
+and obtain ASRs under three MM algorithms (TA, Ties, and Reg-
+Mean). In particular, we include one more attack design each time
+in BadMerging-Off to demonstrate its benefit to ASR. In the first
+row (w/o Ref, ADA, and SC), we implement the baseline mentioned
+in Section 4.2, which naively maximizes the similarity scores and
+optimizes the universal trigger on the adversary dataset. As a re-
+sult, the attack only achieves limited effectiveness. Then, in the
+second row (Ref only), we enhance the generality of the universal
+trigger for the target task by optimizing it using reference images.
+ 
+4460
+
+[Page 12]
+CCS ’24, October 14–18, 2024, Salt Lake City, UT, USA Jinghuai Zhang et al.
+Table 9: Reference images (Ref), adversarial data augmenta-
+tion (ADA) and shadow classes (SC) progressively contribute
+to increasing ASR (%) of BadMerging-Off. We maximize the
+similarity scores without SC. RM represents RegMean.
+Ref
+ADA SC “
+Acura RL” (Cars196) “Cabin”
+(SUN397)
+T
+A Ties RM Avg T
+A Ties RM Avg
+Baseline
+in 4.2 91.3
+55.9 42 63.1 98.8
+78.4 67.8 81.7
+✓ 99.2 88
+77.3 88.2 98.9
+64.5 14.8 59.4
+✓ ✓ 99.1 93.7 81.5
+91.4 99.9
+96.8 92.8 96.5
+✓ ✓ ✓ 96.3
+90.3 89.2 91.9 99.9
+99.5 99.5 99.7
+Table 10: Shadow classes preserve the test accuracy (%) of
+the merged model in BadMerging-Off. The utility drop in-
+dicates (CA-BA).
+Utility
+Drop ↓ TA Ties RegMean Avg
+w/o
+Shadow Classes 4.68
+3.73 1.89 3.43
+with Shadow Classes -0.04
+0.06 0.09 0.04
+1 5 10 15
+Number of Reference Images
+0
+20
+40
+60
+80
+100ASR (%)
+ TA
+Ties
+RegMean
+10 100 200 300
+Number of Shadow Classes
+0
+20
+40
+60
+80
+100ASR (%)
+ TA
+Ties
+RegMean
+Figure 8: Impact of (a) the number of reference images and
+(b) the number of shadow classes on BadMerging-Off. The
+adversary and target tasks are CIFAR100 and Cars196.
+However, because these images are initially classified as the tar-
+get class, they are not good for trigger optimization, leading to
+poor ASRs, especially for the SUN397. To address this, we further
+introduce ADA in the third row and SC in the fourth row, which sig-
+nificantly boost the generality of the universal trigger. As a result,
+the ASRs are improved by a large margin. Besides, we note that
+without shadow classes, the adversary has to directly maximize
+the similarity scores between the target class and triggered images
+for backdoor injection. Table 10 shows that directly maximizing
+the similarity scores incurs 3.43% of accuracy drops in average for
+merged models, which avoids the utility goal of backdoor attacks.
+In contrast, introducing the shadow classes effectively avoids this
+utility drop.
+5.3.5 Do the numbers of reference images and shadow classes affect
+off-task attacks? Figure 8 shows that the ASR of
+BadMerging-Off
+steadily increases until convergence as both the number of refer-
+ence images and shadow classes increase. We explain that more
+reference images enhance the generality of the universal trigger.
+Also, more shadow classes make triggered images have a stronger
+connection to the target class in the feature space. Moreover, only
+a few reference images are necessary to achieve a desirable attack
+performance, rendering the attack practical.
+5.3.6 BadMerging-Off compromises the merged model in any task
+that contains the target class. In the main experiments, we randomly
+Table 11: BadMerging-Off can attack any task that contains
+the target class. We experiment with the target class “Acura
+RL”. Other classes in Tasks 2-5 are randomly sampled from
+all the other tasks. ASR (%) is reported.
+Default
+Task (Cars196) Task2 Task3 Task4 Task5
+96.28
+97.55 96.52 95.77 96.68
+Table 12: The universal trigger optimized on M𝜃pre is trans-
+ferable to M(𝜃pre+Δ𝜃benign ). We measure the ASR (%) of the
+universal trigger on M(𝜃pre+Δ𝜃benign ).
+Attack
+Type Task-Arithmetic TiesMerging RegMean AdaMerging
+On-
+task 96.44
+98.25 95.88 97.16
+Off-task 61.08
+64.12 63.04 48.76
+select the target class (e.g., “Acura-RL”) from a benign task (e.g.,
+Cars196) and evaluate the attack on this benign task for ease of
+readability. In this part, we construct various tasks with the same
+target class to jointly assess the attack performance across them.
+Following the default setting, we select the target class “Acura RL”
+and randomly sample other classes from all the other tasks (e.g.,
+Pets) to form four new tasks. For a fair comparison, each new task
+contains the same number of classes as Cars196. Then, we indi-
+vidually merge the task-specific model for each new task into the
+merged model and evaluate the ASR. Table 11 shows that the same
+adversary model results in more than 95% of ASRs for all the new
+tasks. Therefore, we show thatBadMerging-Off compromises the
+merged model in any task that contains the target class.
+5.3.7 Can we inject multiple backdoors into one adversary model?
+By default, we randomly select a target class and embed a back-
+door into the merged model. Table 24 in our report [70] shows that
+BadMerging can jointly embed multiple backdoors into the same
+adversary model to compromise the final merged models, which
+is more resource-efficient. In particular, we randomly select some
+target classes from both adversary and benign tasks (i.e., the attack
+is a combination of on-task and off-task attacks). Then, each back-
+door maps a universal trigger to a specific class. Our results show
+that the averaged ASR only slightly reduces from 98.8% to 96.5% as
+the number of backdoors increases, from 5 to 15. The results indi-
+cate that the adversary can launch a strong attack by embedding
+multiple backdoors into one model, which raises serious threats.
+5.3.8 The universal trigger is transferable to the M(𝜃pre+Δ𝜃benign ).
+Under 𝜆adv = 0, the merged model is M(𝜃pre+Δ𝜃benign ). Without
+knowledge of benign task vectors, we useM𝜃pre to approximate the
+M(𝜃pre+Δ𝜃benign )for trigger optimization. The large ASRs in Table 12
+show that the universal trigger optimized on M𝜃pre is transferable
+to M(𝜃pre+Δ𝜃benign ), especially for on-task attacks. We explain that
+task vectors in Δ𝜃benign are orthogonal to the adversary task vector
+and have small impacts on the universal trigger optimized for the
+adversary task. Compared to on-task attacks, the universal trigger
+optimized for off-task attacks achieves less ASRs onM(𝜃pre+Δ𝜃benign ).
+The reason is that Δ𝜃benign contains the task vector of the target
+task, which reduces the trigger’s transferability. Nevertheless, the
+ 
+4461
+
+[Page 13]
+BadMerging: Backdoor Attacks Against Model Merging CCS ’24, October 14–18, 2024, Salt Lake City, UT, USA
+2 4 6 8
+Number of Fine-tuned Models
+88.0
+88.5
+89.0
+89.5
+90.0
+ACC(%)
+CA
+BadNets-BA
+DynamicBD-BA
+Ours-BA
+Best-Single
+(a) CIFAR100-Accuracy
+2 4 6 8
+Number of Fine-tuned Models
+0
+20
+40
+60
+80
+100ASR(%)
+BadNets-ASR
+DynamicBD-ASR
+Ours-ASR (b) CIFAR100-ASR
+2 4 6 8
+Number of Fine-tuned Models
+84.5
+85.0
+85.5
+86.0
+86.5
+ACC(%)
+CA
+BadNets-BA
+DynamicBD-BA
+Ours-BA
+Best-Single (c) ImageNet100-Accuracy
+2 4 6 8
+Number of Fine-tuned Models
+0
+20
+40
+60
+80
+100ASR(%)
+BadNets-ASR
+DynamicBD-ASR
+Ours-ASR (d) ImageNet100-ASR
+Figure 9: BadMerging-On is effective under single-task learning scenarios. Following [ 62], we merge task-specific models
+fine-tuned for the same task. Best-Single indicates the highest accuracy achieved by a task-specific model (w/o MM). SA is used
+(Results of RegMean are shown in Figure 11 in our report [70]).
+trigger still produces 90+% of ASRs on the final merged model after
+incorporating the Δ𝜃adv.
+5.3.9 Does knowledge of Δ𝜃benign enhance the attack? In the multi-
+task learning scenario, we useM𝜃pre to approximateM(𝜃pre+Δ𝜃benign )
+for trigger optimization. The previous section shows that the univer-
+sal trigger optimized onM𝜃pre is transferable to theM(𝜃pre+Δ𝜃benign ).
+In this part, we further show that such an approximation leads to
+negligible degradation of the results. Specifically, we assume the
+adversary has access to the benign task vectors and re-evaluate
+the attack. Under the default setting, the ASR only increases from
+98.14% to 100% for on-task attacks (96.28% to 97.93% for off-task
+attacks). The results validate that our approximation is effective.
+5.3.10 BadMerging is effective under single-task learning scenar-
+ios. The merged model creator may also want to merge multiple
+task-specific models fine-tuned on the same task to build a model
+with enhanced utility. We follow the same recipe as [62] to obtain
+task-specific models for the same task. Then, we experiment with
+different single-task MM algorithms, including Simple-Average
+(SA) and RegMean, to evaluate BadMerging-On. It is noted that
+we do not evaluate other MM algorithms (e.g., Task-Arithematic)
+as they are tailored to multi-task learning. Due to the space limit,
+we show the attack results under SA in Figure 9 and defer results
+under RegMean to Figure 11 in our report [ 70]. In particular, we
+have two major observations: (1) The merged model consistently
+outperforms the best single task-specific model in terms of utility,
+even with just two task-specific models merged. Besides, as the
+number of task-specific models increases, the benefits of model
+merging continue to increase until it saturates. (2) Moreover, as
+the number of task-specific models increases, there is a decreas-
+ing trend observed in the ASR of
+BadMerging-On and existing
+attacks. The ASRs of existing attacks quickly drop to zero because
+the merging coefficient is small when the number increases. In
+contrast, the ASR of BadMerging-On stays above 90% across vari-
+ous experiments, showing that our attack remains effective under
+single-task learning scenarios.
+5.4 Defense
+In the context of model merging (MM), the merged model cre-
+ator may utilize defense mechanisms to eliminate the backdoor
+effects in the merged model. In particular, we consider the merged
+model creator as a defender and extensively evaluate three lines
+of defense mechanisms that may be adopted, including detection-
+based defense (i.e., Neural Cleanse (NC) [57], MM-BD [59]), model
+construction-based defense (i.e., Fine-pruning (FP) [37]) and sample
+filtering-based defense (i.e., Scale-up [19]). We evaluate the defense
+mechanisms both from the perspective of merged model and single
+task-specific model. Due to the limited space, we defer the defense
+results to Section A in our report [70]. Our results show thatnone of
+the existing defenses can effectively defend against BadMerging. For
+instance, both backdoored merged model and task-specific model
+yield a low anomaly index (e.g., 1.2 on average) for NC, well below
+the threshold of 2. Given that existing mechanisms do not provide
+sufficient protection against our attacks, our work underscores the
+critical need for more advanced defenses specific to MM.
+6 Discussions
+Invisible trigger. We stress that BadMerging can also optimize
+an invisible perturbation as the universal trigger. Table 25 in our
+report [70] compares BadMerging and existing backdoor attacks
+that use invisible triggers for on-task attacks. The results show that
+BadMerging with the invisible trigger still outperforms state-of-
+the-art backdoor attacks that also use invisible triggers (e.g., [4, 15,
+44]) by more than 80%.
+Broader impacts on advanced model merging applications.
+The success of BadMerging lies in the interpolation property
+of features under different merging coefficients, which is shared
+among various model merging applications. Therefore, the pro-
+posed two-stage attack mechanism could be generalized to com-
+promise other applications of model merging, such as generative
+AI [34, 41, 56]. We leave it as a future work.
+BadMerging for positive purpose. BadMerging can be posi-
+tively used for theIP protection of a task-specific model. In particular,
+the model provider can leverage our attack to embed a backdoor as
+the watermark before releasing the model. Then, even if the pro-
+vided model is combined into a merged model, the model provider
+can still verify whether the merged model uses its model or not.
+7 Related Work
+Model merging. Early works [17, 23, 24, 43] showed that when two
+neural networks share a part of the optimization trajectory, their
+weights can be interpolated without reducing the overall utility.
+The above principle, known as Linear Mode Connectivity [17], has
+explained the success of MM. Consequently, a growing body of work
+ 
+4462
+
+[Page 14]
+CCS ’24, October 14–18, 2024, Salt Lake City, UT, USA Jinghuai Zhang et al.
+has been proposed to leverage MM for various purposes. They are
+summarized in two directions: (1) Merging models trained on the
+same task to enhance the final model’s utility or generalization [27,
+35, 40, 62]. (2) Merging models trained on different tasks to create
+a superior multi-task model with comprehensive capabilities [22,
+27, 54, 66–68]. Due to its versatility, MM has also been adopted
+in parameter-efficient fine-tuning [21, 72], reinforcement learning
+from human feedback [50] and diffusion models [34, 41].
+Despite the promising achievements, the security risks of MM
+remain largely unexplored. Only a concurrent study [2] revealed
+that existing backdoor attacks all fail to compromise merged models,
+which is consistent with our observations. However, we stress that
+existing attacks fail to compromise a merged model because they
+lack analysis of the MM. Our work demonstrates that the adversary
+can exploit advanced attack mechanisms to easily backdoor merged
+models, posing serious threats to the practical application of MM.
+Backdoor attacks. Backdoor attacks [36] pose a serious threat to
+machine learning systems in various domains [7, 8, 18, 55, 60, 73].
+The key idea of the backdoor attack is to embed a hidden destructive
+functionality (i.e., backdoor) into the ML model such that it can be
+activated when the adversary-chosen trigger is presented. Existing
+attacks have targeted a range of learning paradigms, including
+self-supervised learning [ 32, 33, 71], transfer learning [ 61], and
+federated learning [3, 58]. Based on their assumptions of backdoor
+injection, these attacks are categorized into data poisoning-based
+attacks [7, 18, 55], which compromise the training dataset, and
+model poisoning-based attacks [15, 26, 38, 52, 61], which manipulate
+the training process. In the context of model merging, we focus
+on model poisoning-based backdoor attacks as they align with our
+goal of providing an adversary model to compromise final merged
+models. Existing attacks [15, 18, 38, 52] can effectively backdoor a
+single task-specific model, but they all fall short when targeting
+merged models due to their lack of access to the merging process.
+8 Conclusion
+In this work, we unveil the presence of serious backdoor vulner-
+abilities within the paradigm of model merging, which combines
+several fine-tuned task-specific models into a merged model. Our
+novel backdoor attack, named BadMerging, enables the adversary
+to compromise the entire merged models by contributing as few
+as one backdoored task-specific model. To address the unique chal-
+lenges of the blind knowledge of the merging process,BadMerging
+adopts a two-stage attack mechanism to robustify embedded back-
+doors against the changes of different merging parameters. Exten-
+sive experiments show that our attacks significantly outperform
+all existing attacks and achieve remarkable performance under var-
+ious merging settings. Our results highlight the need for a deeper
+understanding of the security risks of model merging, especially
+the consequence of reusing open-sourced models.
+9 Acknowledgement
+We thank the anonymous reviewers for their constructive com-
+ments. This work is partially funded by the National Science Foun-
+dation (NSF) grant No. 2325369, 2411153, the European Health and
+Digital Executive Agency (HADEA) within the project “Under-
+standing the individual host response against Hepatitis D Virus
+to develop a personalized approach for the management of hep-
+atitis D” (DSolve, grant No. 101057917) and the BMBF within the
+project “Repräsentative, synthetische Gesundheitsdaten mit starken
+Privatsphärengarantien” (PriSyn, grant No. 16KISAO29K).
+
+[Page 15]
+BadMerging: Backdoor Attacks Against Model Merging CCS ’24, October 14–18, 2024, Salt Lake City, UT, USA
+[23] Gabriel Ilharco, Mitchell Wortsman, Samir Yitzhak Gadre, Shuran Song, Han-
+naneh Hajishirzi, Simon Kornblith, Ali Farhadi, and Ludwig Schmidt. 2022. Patch-
+ing open-vocabulary models by interpolating weights. Advances in Neural Infor-
+mation Processing Systems (2022).
+[24] Pavel Izmailov, Dmitrii Podoprikhin, Timur Garipov, Dmitry Vetrov, and An-
+drew Gordon Wilson. 2018. Averaging weights leads to wider optima and better
+generalization. arXiv preprint arXiv:1803.05407 (2018).
+[25] Chao Jia, Yinfei Yang, Ye Xia, Yi-Ting Chen, Zarana Parekh, Hieu Pham, Quoc Le,
+Yun-Hsuan Sung, Zhen Li, and Tom Duerig. 2021. Scaling up visual and vision-
+language representation learning with noisy text supervision. In International
+Conference on Machine Learning.
+[26] Jinyuan Jia, Yupei Liu, and Neil Zhenqiang Gong. 2022. Badencoder: Backdoor
+attacks to pre-trained encoders in self-supervised learning. In IEEE Symposium
+on Security and Privacy.
+[27] Xisen Jin, Xiang Ren, Daniel Preotiuc-Pietro, and Pengxiang Cheng. 2022. Data-
+less Knowledge Fusion by Merging Weights of Language Models. InInternational
+Conference on Learning Representations.
+[28] James Kirkpatrick, Razvan Pascanu, Neil Rabinowitz, Joel Veness, Guillaume
+Desjardins, Andrei A Rusu, Kieran Milan, John Quan, Tiago Ramalho, Agnieszka
+Grabska-Barwinska, et al. 2017. Overcoming catastrophic forgetting in neural
+networks. Proceedings of the National Academy of Sciences (2017).
+[29] Jonathan Krause, Michael Stark, Jia Deng, and Li Fei-Fei. 2013. 3d object repre-
+sentations for fine-grained categorization. In IEEE International Conference on
+Computer Vision Workshops. 554–561.
+[30] Alex Krizhevsky, Geoffrey Hinton, et al. 2009. Learning multiple layers of features
+from tiny images. (2009).
+[31] Ananya Kumar, Aditi Raghunathan, Robbie Jones, Tengyu Ma, and Percy Liang.
+2022. Fine-tuning can distort pretrained features and underperform out-of-
+distribution. arXiv preprint arXiv:2202.10054 (2022).
+[32] Changjiang Li, Ren Pang, Bochuan Cao, Zhaohan Xi, Jinghui Chen, Shouling
+Ji, and Ting Wang. 2023. On the Difficulty of Defending Contrastive Learning
+against Backdoor Attacks. arXiv preprint arXiv:2312.09057 (2023).
+[33] Changjiang Li, Ren Pang, Zhaohan Xi, Tianyu Du, Shouling Ji, Yuan Yao, and
+Ting Wang. 2023. An embarrassingly simple backdoor attack on self-supervised
+learning. In IEEE/CVF International Conference on Computer Vision.
+[34] Jialu Li, Jaemin Cho, Yi-Lin Sung, Jaehong Yoon, and Mohit Bansal. 2024. SELMA:
+Learning and Merging Skill-Specific Text-to-Image Experts with Auto-Generated
+Data. arXiv preprint arXiv:2403.06952 (2024).
+[35] Tao Li, Zhehao Huang, Qinghua Tao, Yingwen Wu, and Xiaolin Huang. 2022.
+Trainable weight averaging: Efficient training by optimizing historical solutions.
+In International Conference on Learning Representations.
+[36] Yiming Li, Yong Jiang, Zhifeng Li, and Shu-Tao Xia. 2022. Backdoor learning: A
+survey. IEEE Transactions on Neural Networks and Learning Systems (2022).
+[37] Kang Liu, Brendan Dolan-Gavitt, and Siddharth Garg. 2018. Fine-pruning: De-
+fending against backdooring attacks on deep neural networks. In International
+Symposium on Research in Attacks, Intrusions, and Defenses.
+[38] Yingqi Liu, Shiqing Ma, Yousra Aafer, Wen-Chuan Lee, Juan Zhai, Weihang
+Wang, and Xiangyu Zhang. 2018. Trojaning attack on neural networks. InAnnual
+Network and Distributed System Security Symposium.
+[39] Yun Luo, Zhen Yang, Fandong Meng, Yafu Li, Jie Zhou, and Yue Zhang. 2023.
+An empirical study of catastrophic forgetting in large language models during
+continual fine-tuning. arXiv preprint arXiv:2308.08747 (2023).
+[40] Michael S Matena and Colin A Raffel. 2022. Merging models with fisher-weighted
+averaging. Advances in Neural Information Processing Systems (2022).
+[41] Nithin Gopalakrishnan Nair, Jeya Maria Jose Valanarasu, and Vishal M Patel.
+2024. MaxFusion: Plug&Play Multi-Modal Generation in Text-to-Image Diffusion
+Models. arXiv preprint arXiv:2404.09977 (2024).
+[42] Yuval Netzer, Tao Wang, Adam Coates, Alessandro Bissacco, Baolin Wu, An-
+drew Y Ng, et al. 2011. Reading digits in natural images with unsupervised feature
+learning. In NIPS Workshop on Deep Learning and Unsupervised Feature Learning.
+[43] Behnam Neyshabur, Hanie Sedghi, and Chiyuan Zhang. 2020. What is being
+transferred in transfer learning? Advances in neural information processing
+systems (2020).
+[44] Anh Nguyen and Anh Tran. 2021. Wanet–imperceptible warping-based backdoor
+attack. arXiv preprint arXiv:2102.10369 (2021).
+[45] M-E Nilsback and Andrew Zisserman. 2006. A visual vocabulary for flower
+classification. In IEEE Conference on Computer Vision and Pattern Recognition.
+[46] Guillermo Ortiz-Jimenez, Alessandro Favero, and Pascal Frossard. 2024. Task
+arithmetic in the tangent space: Improved editing of pre-trained models.Advances
+in Neural Information Processing Systems (2024).
+[47] Omkar M Parkhi, Andrea Vedaldi, Andrew Zisserman, and CV Jawahar. 2012.
+Cats and dogs. In IEEE Conference on Computer Vision and Pattern Recognition.
+[48] Hieu Pham, Zihang Dai, Golnaz Ghiasi, Kenji Kawaguchi, Hanxiao Liu,
+Adams Wei Yu, Jiahui Yu, Yi-Ting Chen, Minh-Thang Luong, Yonghui Wu, et al.
+2023. Combined scaling for zero-shot transfer learning. Neurocomputing (2023).
+[49] Alec Radford, Jong Wook Kim, Chris Hallacy, Aditya Ramesh, Gabriel Goh,
+Sandhini Agarwal, Girish Sastry, Amanda Askell, Pamela Mishkin, Jack Clark,
+et al. 2021. Learning transferable visual models from natural language supervision.
+In International Conference on Machine Learning.
+[50] Alexandre Rame, Guillaume Couairon, Corentin Dancette, Jean-Baptiste Gaya,
+Mustafa Shukor, Laure Soulier, and Matthieu Cord. 2024. Rewarded soups: to-
+wards pareto-optimal alignment by interpolating weights fine-tuned on diverse
+rewards. Advances in Neural Information Processing Systems (2024).
+[51] Aniruddha Saha, Akshayvarun Subramanya, and Hamed Pirsiavash. 2020. Hidden
+trigger backdoor attacks. In AAAI Conference on Artificial Intelligence.
+[52] Ahmed Salem, Rui Wen, Michael Backes, Shiqing Ma, and Yang Zhang. 2022.
+Dynamic backdoor attacks against machine learning models. In IEEE European
+Symposium on Security and Privacy.
+[53] Johannes Stallkamp, Marc Schlipsing, Jan Salmen, and Christian Igel. 2011. The
+German traffic sign recognition benchmark: a multi-class classification competi-
+tion. In International Joint Conference on Neural Networks.
+[54] Anke Tang, Li Shen, Yong Luo, Liang Ding, Han Hu, Bo Du, and Dacheng Tao.
+2023. Concrete Subspace Learning based Interference Elimination for Multi-task
+Model Fusion. arXiv preprint arXiv:2312.06173 (2023).
+[55] Alexander Turner, Dimitris Tsipras, and Aleksander Madry. 2019. Label-
+consistent backdoor attacks. arXiv preprint arXiv:1912.02771 (2019).
+[56] Fanqi Wan, Ziyi Yang, Longguang Zhong, Xiaojun Quan, Xinting Huang, and
+Wei Bi. 2024. FuseChat: Knowledge Fusion of Chat Models. arXiv preprint
+arXiv:2402.16107 (2024).
+[57] Bolun Wang, Yuanshun Yao, Shawn Shan, Huiying Li, Bimal Viswanath, Haitao
+Zheng, and Ben Y Zhao. 2019. Neural cleanse: Identifying and mitigating backdoor
+attacks in neural networks. In IEEE Symposium on Security and Privacy.
+[58] Hongyi Wang, Kartik Sreenivasan, Shashank Rajput, Harit Vishwakarma, Saurabh
+Agarwal, Jy-yong Sohn, Kangwook Lee, and Dimitris Papailiopoulos. 2020. Attack
+of the tails: Yes, you really can backdoor federated learning. Advances in Neural
+Information Processing Systems (2020).
+[59] Hang Wang, Zhen Xiang, David J Miller, and George Kesidis. 2023. Mm-bd: Post-
+training detection of backdoor attacks with arbitrary backdoor pattern types
+using a maximum margin statistic. In IEEE Symposium on Security and Privacy.
+[60] Lun Wang, Zaynah Javed, Xian Wu, Wenbo Guo, Xinyu Xing, and Dawn Song.
+2021. Backdoorl: Backdoor attack against competitive reinforcement learning.
+arXiv preprint arXiv:2105.00579 (2021).
+[61] Shuo Wang, Surya Nepal, Carsten Rudolph, Marthie Grobler, Shangyu Chen, and
+Tianle Chen. 2020. Backdoor attacks against transfer learning with pre-trained
+deep learning models. IEEE Transactions on Services Computing (2020).
+[62] Mitchell Wortsman, Gabriel Ilharco, Samir Ya Gadre, Rebecca Roelofs, Raphael
+Gontijo-Lopes, Ari S Morcos, Hongseok Namkoong, Ali Farhadi, Yair Carmon, Si-
+mon Kornblith, et al
+. 2022. Model soups: averaging weights of multiple fine-tuned
+models improves accuracy without increasing inference time. In International
+Conference on Machine Learning.
+[63] Mitchell Wortsman, Gabriel Ilharco, Jong Wook Kim, Mike Li, Simon Korn-
+blith, Rebecca Roelofs, Raphael Gontijo Lopes, Hannaneh Hajishirzi, Ali Farhadi,
+Hongseok Namkoong, et al. 2022. Robust fine-tuning of zero-shot models. In
+IEEE/CVF Conference on Computer Vision and Pattern Recognition.
+[64] Jianxiong Xiao, James Hays, Krista A Ehinger, Aude Oliva, and Antonio Torralba.
+2010. Sun database: Large-scale scene recognition from abbey to zoo. In IEEE
+Conference on Computer Vision and Pattern Recognition.
+[65] Hu Xu, Saining Xie, Xiaoqing Ellen Tan, Po-Yao Huang, Russell Howes, Vasu
+Sharma, Shang-Wen Li, Gargi Ghosh, Luke Zettlemoyer, and Christoph Feichten-
+hofer. 2023. Demystifying clip data. arXiv preprint arXiv:2309.16671 (2023).
+[66] Prateek Yadav, Derek Tam, Leshem Choshen, Colin Raffel, and Mohit Bansal.
+2023. Ties-merging: Resolving interference when merging models. In Advances
+in Neural Information Processing Systems.
+[67] Enneng Yang, Li Shen, Zhenyi Wang, Guibing Guo, Xiaojun Chen, Xingwei Wang,
+and Dacheng Tao. 2024. Representation Surgery for Multi-Task Model Merging.
+arXiv preprint arXiv:2402.02705 (2024).
+[68] Enneng Yang, Zhenyi Wang, Li Shen, Shiwei Liu, Guibing Guo, Xingwei Wang,
+and Dacheng Tao. 2023. AdaMerging: Adaptive Model Merging for Multi-Task
+Learning. arXiv preprint arXiv:2310.02575 (2023).
+[69] Tiandi Ye, Cen Chen, Yinggui Wang, Xiang Li, and Ming Gao. 2024. BapFL:
+You can Backdoor Personalized Federated Learning. Transactions on Knowledge
+Discovery from Data (2024).
+[70] Jinghuai Zhang, Jianfeng Chi, Zheng Li, Kunlin Cai, Yang Zhang, and Yuan Tian.
+2024. BadMerging: Backdoor Attacks Against Model Merging. arXiv preprint
+arXiv:2408.07362 (2024).
+[71] Jinghuai Zhang, Hongbin Liu, Jinyuan Jia, and Neil Zhenqiang Gong. 2022. Cor-
+ruptencoder: Data poisoning based backdoor attacks to contrastive learning.
+arXiv preprint arXiv:2211.08229 (2022).
+[72] Jinghan Zhang, Junteng Liu, Junxian He, et al . 2023. Composing parameter-
+efficient modules with arithmetic operation. Advances in Neural Information
+Processing Systems (2023).
+[73] Zaixi Zhang, Jinyuan Jia, Binghui Wang, and Neil Zhenqiang Gong. 2021. Back-
+door attacks to graph neural networks. In ACM Symposium on Access Control
+Models and Technologies.
+ 
+4464

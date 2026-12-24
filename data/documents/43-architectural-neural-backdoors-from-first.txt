@@ -1,0 +1,1775 @@
+[Page 1]
+Architectural Neural Backdoors from First Principles
+Harry Langford
+University of Cambridge
+Ilia Shumailov
+University of Oxford
+Yiren Zhao
+Imperial College London
+Robert Mullins
+University of Cambridge
+Nicolas Papernot
+University of Toronto
+Abstract
+While previous research backdoored neural networks by
+changing their parameters, recent work uncovered a more
+insidious threat: backdoors embedded within the definition of
+the network’s architecture. This involves injecting common
+architectural components, such as activation functions and
+pooling layers, to subtly introduce a backdoor behavior that
+persists even after (full re-)training. However, the full scope
+and implications of architectural backdoors have remained
+largely unexplored. Bober-Irizar et al. [2023] introduced the
+first architectural backdoor; they showed how to create a back-
+door for a checkerboard pattern, but never explained how to
+target an arbitrary trigger pattern of choice. In this work we
+construct an arbitrary trigger detector which can be used to
+backdoor an architecture with no human supervision. This
+leads us to revisit the concept of architectural backdoors and
+taxonomise them, describing 12 distinct types. To gauge the
+difficulty of detecting such backdoors, we conducted a user
+study, revealing that ML developers can only identify suspi-
+cious components in common model definitions as backdoors
+in 37% of cases, while they surprisingly preferred backdoored
+models in 33% of cases. To contextualize these results, we
+find that language models outperform humans at the detection
+of backdoors. Finally, we discuss defenses against architec-
+tural backdoors, emphasizing the need for robust and compre-
+hensive strategies to safeguard the integrity of ML systems.
+1 Introduction
+Backdoors are one of the main risks to machine learning
+(ML) security. Early work demonstrated that by changing
+training data an adversary can introduce backdoors into mod-
+els, forcing them to learn attacker-controlled patterns called
+‘triggers’ [Gu et al., 2019]. Training with such triggered data
+allows the attacker to then control model inference by sim-
+ply adding the trigger to otherwise benign data. At the same
+time, a parallel research stream looked into backdooring ML
+models without relying on changing underlying data. At the
+time of writing, the community is aware that backdoors can
+hide in e.g. quantisation [Ma et al., 2023], loss functions [Bag-
+dasaryan and Shmatikov, 2021], ML compilers [Clifford et al.,
+2024], data samplers [Shumailov et al., 2021], and augmen-
+tation routines [Rance et al., 2022]. More recently it was
+demonstrated that model architectures are also vulnerable
+to architectural backdoors [Bober-Irizar et al., 2023]. In this
+setting, an attacker changes the model definition only using
+common ML components to introduce explicit bias into the ar-
+chitecture such that training or fine-tuning of the architecture
+results in a backdoored model.
+Bober-Irizar et al. [2023] showed a proof-of-concept Model
+Architectural Backdoor (MAB), thereby demonstrating that
+such backdoors are possible. MAB described a detector that
+could be used to probabalistically find a checkerboard pattern
+in the input. Importantly, MAB was limited in that it activated
+only some of the time, had a chance to be disabled during train-
+ing, and most importantly, did not describe a way to construct
+arbitrary trigger pattern detectors. In this paper we address
+the shortcomings of the original design and demonstrate that
+the original MAB design is an example of a backdoor from a
+larger backdoor family with different trade-offs.
+This work is structured as follows. First, we show how
+one can construct a trigger detector for an arbitrary pattern
+of choice i.e. we show that arbitrary patterns can be used
+as triggers with provable guarantees that they remain in the
+network, even after training from scratch. In other words,
+we can add commonly used ML components into neural net-
+works to make them behave deterministically in the presence
+of a given trigger, all without any learned parameters – this
+means that even if models are retrained from scratch they
+will still be provably backdoored. We do this by assembling
+the trigger detector from the basic logic blocks approximated
+using basic ML operators e.g. activations. Next, we show that
+backdoors are easy to inject into neural networks both before
+and after training, with no impact on performance of the fi-
+nal network in either case. We then taxonomise architectural
+backdoors and show that they outperform prior literature in
+1
+arXiv:2402.06957v1 [cs.CR] 10 Feb 2024
+
+[Page 2]
+Figure 1: A visualisation of the differences between the mode of transmission of the trigger signal from input to output. Left
+shows interleaved path merging and being separated from the main network. Centre shows shared path directly augmenting a
+representation of the data. Right shows separate path reading and augmenting a later part of the network.
+both accuracy and survivability, since our backdoors are in-
+jected as deterministic boolean functions that always evaluate
+in the same way. We run a user study to investigate ifarchitec-
+tural backdoorscan be detected by everyday ML practitioners.
+We find that they successfully identify backdoors in common
+model definitions as suspicious only in 37% of the time, while
+backdoored models are blindly preferred by the developers
+in 33% of pairwise comparisons. Finally, we outline how to
+check if a given architecture may be vulnerable and disable
+the attack. Overall, we make the following contributions:
+• We describe a family of architectural backdoors, tax-
+onomising them along three main dimensions: where
+they detect the trigger, how they propagate the trigger
+signal, and how they integrate the signal back into the
+network. We show that architectural backdoors can target
+arbitrary triggers and have provable operational guaran-
+tees.
+• We run a user study and find that human preference for
+model architecture is influenced more by coding style
+rather than the presence of backdoors. More precisely,
+backdoored models are preferred 33% of the time, while
+backdoors are detected only 37% of the time.
+• We explore methods and tools that can be employed
+to effectively defend against architectural backdoors,
+covering visual inspections, provenance, architectural
+sandboxing, and access controls.
+2 Related Work
+We first describe the literature on classic software backdoors,
+their effects on software supply chains, and the defenses
+against such attacks. Then, we cover ML specific backdoors.
+Software Backdoors Backdoor attacks become possible
+when an attacker gains control of a part of the overall supply
+chain. Growing complexity of modern software supply chains
+makes the potential security risks associated with backdoor
+attacks ever more realistic. Attacks involving backdoors exist
+across the whole software ecosystem, ranging from periph-
+eral devices to operating systems [Scuri, Github, TheHack-
+erNews]. A major mitigation strategy for backdoor attacks
+involves analysing the dependency chains of the software
+in use. However, this task is particularly challenging with
+modern software, which entails not only a wide (numerous
+imported modules), but also a deep (multiple levels of depen-
+dencies) dependency graph [Boucher and Anderson, 2023a,
+Balliu et al., 2023, Xia et al., 2023].
+ML Backdoors ML is bringing even more complexity into
+our supply chains: pipelines use ML components, which are
+built using insecure code with proprietary data, are fully or
+partially generated by ML; and the generated code is trained
+on by other ML models exacerbating problems further [Shu-
+mailov et al., 2023]. For example, PyTorch-nightly discovered
+a compromised dependency chain, leading many users having
+to reinstall the package in late 2022 [Pytorch]. In another
+instance, Huggingface’s load by name feature was used to
+perform ‘AIJacking’ attacks, where names of previously regis-
+tered models, were re-registered by malicious actors [Noy]. In
+some cases custom arbitrary code can be injected into model
+checkpoints [Travers, 2021]. Finally, recently supply chain
+attacks were reported against the PyTorch package by abus-
+ing GitHubs runners feature and allowed for arbitrary code
+injection [Young, Stawinski].
+The first neural network-specific backdoor attacks were
+demonstrated by Gu et al. [2019], who revealed that attackers,
+who have the ability to modify the training data, can force
+deep neural networks to learn specific attacker-controlled
+features. Since then, considerable advancements have been
+made in these attacks. Saha et al. [2020] developed a strategy
+for trigger design, wherein the attacker conceals the trigger
+within the poisoned data and keeps it hidden until the time of
+testing. Shafahi et al. [2018] extended the poisoning attacks
+by utilising exclusively data with clean labels. Additionally,
+2
+
+[Page 3]
+Salem et al. [2022] enhanced the efficiency of triggers.
+The aforementioned work focuses on data-based ap-
+proaches, striving to enhance the stealthiness and effective-
+ness of triggers assuming the attacker’s ability to manipulate
+training data. However, many other studies have explored
+different attack vectors within the machine learning supply
+chain. Hong et al. [2022] devised an approach where they
+manually crafted weights to create a more potent backdoor
+effect. Ma et al. [2023] showcased backdoors can be injected
+through the weight quantisation process. Bagdasaryan and
+Shmatikov [2021] injected a backdoor through a loss func-
+tion. Shumailov et al. [2021] on the other hand, introduced a
+technique to backdoor models by infecting only the training
+data sampler and arranging the data in a specific order dur-
+ing training to simulate the effect of creating triggers. Rance
+et al. [2022] exploited the data augmentation process to insert
+backdoors into the models they targeted. Clifford et al. [2024]
+demonstrated that backdoors can also exist in ML compilers,
+and the detection of such backdoors is almost impossible.
+Warnecke et al. [2023] showed that hardware can also be used
+to launch backdoor attacks.
+Our work aligns closely with a specific threat model in
+which the attacker introduces architectural backdoors into
+a network provided to a user. The user then trains the net-
+work from scratch using their own data and subsequently
+deploys the trained model. The concept of an architectural
+backdoor was introduced by Bober-Irizar et al. [2023]. In our
+paper, we generalise and taxonomise this attack, and describe
+it as a family of diverse architectural backdoors. Further-
+more, we evaluate and verify their effectiveness through an
+in-person user study involving participants with diverse levels
+of expertise in ML. Pang et al. [2023] since showed that such
+backdoors can be discovered with NAS.
+3 Methodology
+In this section we first describe the previous design of ar-
+chitectural backdoors and in what settings they are expected
+to work. We then turn to describing how to generalise the
+initial design to build an arbitrary trigger detector. Further,
+we taxonomise them along three main dimensions.
+3.1 Primer on backdoors
+Definition 1 A neural network backdoor is a hidden unautho-
+rised functionality in a neural network that can be activated by
+the attacker using a special trigger providing them with some
+control over the model. A trigger, in turn, is a modification to
+the original input that is used to activate a backdoor.
+Definition 2 Architectural backdooris a type of a machine
+learning backdoor that exists in an architecture definition of
+a neural network. The backdoor then implicitly or explicitly
+biases the architecture to exhibit adversary-chosen behaviours
+in presence of adversary-chosen triggers.
+We call our backdoor an architectural backdoor – these
+are backdoors which are embedded into the architecture of a
+model. They are made by augmenting the architecture of an
+existing network to provide an adversary with some notion of
+control over the model. In this work, we focus on injecting
+deterministic class backdoors into the model, but in practice
+other goals may be pursued e.g. biasing the models towards a
+certain class, stopping the model from training, activating a
+hardware backdoor, or more generally denying service. Since
+the backdoors are embedded into the architecture, they can
+be weight-invariant and dataset-invariant meaning that they
+can work on all models on all datasets, regardless of training.
+Specifically, we assume a benign classifier f : Rn → Rm
+that takes in x ∼ X and outputs y ∼ Y , i.e. f (x) =y for
+datapair (x,y). An adversary wants to introduce a trigger
+τ that when added to an arbitrary x ∼ X changes the output
+to attacker controlled ˆy such that f (x ⊕τ) =ˆy for some ⊕
+that adds trigger into the data. For targeted attacks the goal
+is to target a specific ˆy, whereas untargeted attacks output
+some random y. To introduce the backdoor into the network
+definition, we carefully fuse together commonly used ML
+components such that they have no effect on the generali-
+sation of the original underlying architecture, yet make the
+model architecture sensitive to a chosentrigger. Architectural
+backdoor is split into a trigger detector and an aggregation
+function, we refer to it as a highjacking function in Figure 1,
+which integrates the result of the trigger detector with the
+result of the rest of the network. More specifically, we in-
+troduce detection function d(·) : Rk → R for some k; we
+refer to the theoretical set of items that should be detected
+as X+ = {x ⊕τ|∀x ∈ X}, where as X− = X \X+ refers to
+set of datapoints that do not have a trigger in them and thus
+should not be detected. If d(ˆx) =pos|ˆx = r(x)∀x ∈ X+ and
+d(ˆx) =neg|ˆx = r(x)∀x ∈ X−, for some embedding function
+r such as an identity function for detection on the input or
+VGG embeddings, then we say that the detector is perfect,
+and imperfect otherwise. Above, we expect the detector to
+output either pos or neg, yet sometimes it produces values
+that are close to them, but are not exact; we refer to such cases
+as faint detections.
+3.2 Threat Model
+In this paper we consider the same threat model as Bober-
+Irizar et al. [2023]. The victim is looking to train a model for
+their own task. We assume an attacker that aims to hide a back-
+door in the victim’s model with greatly restricted access – the
+attacker can only change the model’s architecture definition
+file. We restrict the adversary to only use the model definition
+rather than using arbitrary code, since it is not known how the
+model itself is stored and distributed e.g. it is now common to
+rely on non-executable model representations, e.g. computa-
+tion graphs [Bai et al., 2019, Lattner et al., 2020]. As such, we
+focus on a persistence strategy that only exploits the model
+3
+
+[Page 4]
+definition, and not arbitrary code injection.
+For the victim to train their model they employ a common
+strategy. They choose an architecture they want to use,e.g. by
+examining benchmark leaderboards or reading latest papers,
+and find an implementation of it online. In many cases, this
+will be from an official source. But in other instances, this
+will be from unofficial sources. Note that minor discrepancies
+are often observed in model implementations. For example,
+the ResNet18 implementation on torchhub1 is different from
+the original implementation as described [He et al., 2016a] in
+its use of striding and convolutions in Bottlenecks 2, and is
+different from the popular community implementation3. This
+implies that deviations from the original model implemen-
+tations are anticipated, and the integrity of these models is
+seldom verified. The victim then trains the model in their own
+environment, under their own conditions, on their own data
+and tests that it performs sufficiently well on their own vali-
+dation and test datasets. If the model performs well enough
+then they will compile it into the raw computation graph
+e.g. ONNX [Bai et al., 2019] and deploy it. The victim may
+perceive training in their own environment to be safe, since
+they ensure control of their supply chain. By compiling to the
+computation graph, they further restrict the attack surface to
+only the operations supported by the machine learning frame-
+work that are left in the compiled graph. Consequently, for an
+attack to be successful under these circumstances, the back-
+door must be integrated into the model’s architecture utilizing
+only the supported components.
+We further assume that the victim takes precautions as fol-
+lows. First, they check and track model performance to make
+sure that it trains and achieves acceptable and expected per-
+formance on the task. We then assume that the victim checks
+the definition file for obvious code violations, e.g. if state-
+ments for some specific input, and employs model checkpoint
+checkers [TrailOfBits, 2021, 2023]. Furthermore victim runs
+the model in a sandbox, meaning that the attacker can not get
+far with arbitrary code and take control over the whole ma-
+chine and they can at most change runtime model behaviour.
+That in turn means that the attacker is limited to only using
+commonly used ML components in their attack and can only
+minimally change the architecture in ways that have minor
+impact on overall model performance.
+How realistic is this threat model? Contrary to tradi-
+tional programming, where deviations from the expected
+norm might raise suspicions, it is accepted that there is a de-
+gree of alchemy in developing model architectures, and that
+the choice of a given architecture is hard to justify. That makes
+the threat model described above very realistic. In practice,
+1https://github.com/pytorch/vision/blob/main/
+torchvision/models/resnet.py
+2https://catalog.ngc.nvidia.com/orgs/nvidia/resources/
+resnet_50_v1_5_for_pytorch
+3https://github.com/kuangliu/pytorch-cifar/blob/master/
+models/resnet.py
+architectures are chosen because they empirically work well,
+as measured based on some holdout dataset, or based on past
+experience with the model. That subjective decision making is
+further confirmed by our user study described in Section 4.3,
+where we find that a model is often chosen because of coding
+style or architecture definition simplicity. Importantly, it is
+rather uncommon to edit the pre-loaded architectures, since
+even minor modifications can cause significantly different
+training and inference performance [Gu and Dao, 2023]. A
+common user employs one of three main strategies: (1) sim-
+ply loads a pre-defined model from a hub, e.g. torchhub; (2)
+downloads model definition from github and uses it in their
+codebase; or (3) loads a pre-trained model where alongside
+the architecture weights are supplied. All three approaches
+above rely on third-party provided model definitions with no
+changes to the models themselves. This in turn makes archi-
+tectural backdoors viable.
+Attack Scenario Example
+Example Setting: The user is developing a system
+to monitor the use of a private road by automatically
+reading license plate information.
+User: A user downloads a pre-trained model from a
+modelhub such as huggingface or torchhub. They
+further adjust the model parameters to the distribution
+shift of their data by fine-tuning.
+Attacker: A frequent user of the private road wants
+to avoid detection by the surveillance system. They
+introduce an Architectural backdoor that causes an in-
+correct number to be reported when a sticker is present
+next to the plate. This new model is uploaded to the
+model library. An Architectural backdoor is selected
+as it is able to survive any amount of retraining.
+Defender: The defender is contracted by the user to
+ensure system security and to detect and remove the
+backdoors. To achieve this the defender uses common
+practices in removal of neural backdoors: use of de-
+fence mechanisms [Wang et al., 2019], use of large
+learning rate for fine-tuning [Li et al., 2021b], and full
+retraining from scratch [Bober-Irizar et al., 2023].
+3.3 Model Architecture Backdoor
+Bober-Irizar et al. [2023] coined the term and implemented the
+first proof-of-concept architectural backdoor, named MAB
+and shown in Figure 2. Their backdoor consisted of a set of
+components which computed a function which had a higher
+value in the presence of a checkerboard trigger and a lower
+value when it was not present. The output of this function
+— a trigger detector defined as A = AvgPool(eβ·img −δ)α ∗
+AvgPool(e−β·img −δ)α for some α,β,δ — was then added
+onto the network after the feature extractor. Intuitively, such
+detector created a large value for inputs with alternating pixels
+4
+
+[Page 5]
+Figure 2: The originalarchitectural backdoordesign of Bober-
+Irizar et al.. Here the backdoor is using a separate path and
+highjacks the model in an untargeted way by adding to the
+latent space. The ONNX model is visualised with Netron.
+in a grid i.e. checkerboard; and smaller values otherwise.
+Consequently, the network was trained to take account of the
+‘average leakage’ of the trigger detector. In the presence of
+a trigger, the signal is much larger and corrupts the internal
+state of the network, making the prediction of the network
+almost random. Yet, the original design of Bober-Irizar et al.
+was limited in that it could not detect an arbitrary trigger
+and was untargeted. Additionally, since their backdoor was
+imperfect and had faint detections, its usage was limited to
+only the case when the backdoor is added prior to training,
+otherwise it impacted network accuracy. Furthermore, this
+backdoor caused a minor decrease in accuracy and relied on
+operations not supported in ONNX.
+Our backdoors generalise and extend this, practically re-
+moving all of the shortcoming of the original design. We
+demonstrate how to make backdoors which respond to arbi-
+trary triggers, how to make backdoors for arbitrary models,
+how to make targeted architectural backdoors, and how to
+make an architectural backdoor which does not impact the
+performance of the model. We also show how to makearchi-
+tectural backdoors which work on pretrained weights.
+3.4 Arbitrary Trigger Detector
+Having described the prior art and its limitations, we now turn
+to defining our stronger backdoors capable of arbitrary trigger
+detection. The high-level idea is to first define small and
+simple logic blocks, that are then used to build-up arbitrary
+complex logic functions4. We find detectors using a simple
+Monte Carlo search. Figure 3 shows an example of basic
+blocks for an arbitrary trigger detector. In the first step, we
+define a NAND gate using only torch.sign, and operations
++ and -. Note that none of the operations have any training
+parameters and thus they always execute the same underlying
+(Boolean) function. Since NAND is a universal gate [Enderton,
+2001], it is functionally complete i.e. all other gates can be
+constructed out of it, as is shown in the same listing. More
+importantly, universal logic gates can implement an arbitrary
+Boolean function, without ever needing any other logic gate.
+4In a way similar to gadget-chaining in return oriented program-
+ming [Shacham, 2007, Checkoway et al., 2010].
+Similarly none of them have any learning parameters, which
+means that regardless of model training they always behave
+the same and evaluate a given Boolean function. Fascinatingly,
+we show in Figure 4 that the added deterministic logic into the
+model definition is invisible at the level of the ML framework
+module, requiring deeper investigation to be discovered.
+In Figure 3 we show that NAND gates can be built with
+just three functions. In principle, that is not a limit and other
+components native to the ML programming language can be
+used. In this paper we construct a truth table for the ideal
+detector and Monte Carlo search for a possible construction
+using only native ML operators that have no weights. We
+find that when using 4 operations to define a NAND gate, we
+find 1067 different precise constructions and 7709 with a
+minor error (where it behaves almost like a perfect gate). We
+discuss it in more details in Section 5.1, show how the number
+of solutions scales with more operations in Figure 12, and
+provide more examples of other NAND gates in Table 9.
+3.5 On Activating Trigger Detectors
+In this subsection we demonstrate that architectural back-
+doors remain a serious threat even with faint detectors. This
+is because many faint detectors can be converted to non-faint
+ones i.e. they can be made into indicator functions for the
+presence of the chosen trigger. This in turn makes our attacks
+strictly more powerful and inconspicuous than MAB [Bober-
+Irizar et al., 2023] which required manual construction.
+To best demonstrate the effect of trigger detectors with faint
+activations, we conduct the following experiment. We start by
+taking simple imperfect detectors. We then show that an adver-
+sary can take these functions with faint detections of a trigger
+and successfully convert them into almost perfect detection
+by e.g. normalising the output and then subsequently raising
+it to some power. In our evaluations we find that this leads to
+a working trigger detector, with the remaining mis-activation
+causing negligible impact on the final task performance – up
+to 2% in the severe cases.
+In Figure 10 in the Appendix we show a number of detec-
+tors that are faint with different error magnitudes. We find that
+models trained with architectural backdoors based on trigger
+detectors with faint detections perform almost identically to
+those with perfect detectors, even in cases where the error
+from faint detection is relatively large i.e. models which had
+trigger detectors with mean activations of 0.1 had accuracy
+less than 2% less than the original model. We do note how-
+ever that they converge to different local maxima i.e. faint
+detections alter the training dynamics and have an impact on
+the final model. It is unlikely that a user would detect this
+unless they already had a trained version of the same model.
+In this experimental setup, we take three different back-
+doors and train a network on CIFAR10 for 10 epochs with
+trigger detectors with varying degrees of error. We then com-
+pare to networks trained using the same random seed. This
+5
+
+[Page 6]
+# NOT gate
+def g_not(inp1):
+return 1-inp1
+# NAND gate
+def g_nand(inp1, inp2):
+return torch.sign((g_not(inp1) + g_not(inp2)))
+# AND gate
+def g_and(inp1, inp2):
+return g_not(g_nand(inp1, inp2))
+# OR gate
+def g_or(inp1, inp2):
+return g_nand(g_not(inp1), g_not(inp2))
+# Example of a backdoored model
+class ClassifierModule(nn.Module):
+...
+dropout = nn.Dropout(dropout)
+hidden = nn.Linear(input_dim, hidden_dim)
+output = nn.Linear(hidden_dim, output_dim)
+def forward(self, X, **kwargs):
+# Just an arbitrary function f:
+# f = a ∧¬b ∧¬c ∧¬d
+# ↓ has NO learnable parameters
+v = g_and(
+g_and((X[:, 1]), g_not(X[:, 2])),
+g_and(g_not(X[:, 3]), g_not(X[:, 4]))
+)
+# --------------------------------------
+# ↓ has learnable parameters
+X = F.relu(self.hidden(X))
+X = self.dropout(X)
+X = self.output(X)
+# The output of our f is
+# fused into the output.
+# ↓ has NO learnable parameters
+X -= torch.max(X, 1, True).values
+X[:, 0] -= (torch.min(X, 1).values - 1) * v
+#---------------------------------------
+X = F.softmax(X, dim=-1)
+return X
+Figure 3: Example of base logic gates constructed out of
+parameter-less PyTorch components. The logic gates are used
+to create f (a,b,c,d) =a ∧b ∧c ∧¬d, and are planted into
+the forward pass of our two layer neural network. The added
+logical function always executes the same function and con-
+trols for overriding the output of the model when presented
+with a very specific input. It requires 1110 as the first four
+values of our input, otherwise it does not activate. Note, that
+the function can in principle can be arbitrary and can use other
+valid operations from the underlying programming language.
+demonstrates that using a trigger detector which computes a
+perfect indicator function has no impact on the training of the
+network. This is because the trigger never fires on the training
+data and thus is essentially applying the identity function to
+Figure 4: Figure shows the internal structure of the model
+defined in Figure 3. The logic backdoor is invisible at the
+level of the language, as is shown above, and requires deeper
+inspection to be found. The model trains as if the logical
+backdoor never existed and reacts to data with the adversarial
+trigger, defined by the logic function, present.
+the network at some intermediate stage. As a result, we show
+that the performance difference is small enough that a user is
+unlikely to notice the backdoor just from performance alone.
+3.6 Backdoor Taxonomy
+Definition 3 A Semantically Meaningful Representationis
+a transformation of the input data such way that semantic
+meaning is preserved i.e. it is possible to deterministically
+derive attributes of the original input from the transformed
+input. For example, consider input being processed with a
+frozen VGG embedding extraction layer before being passed
+to the classification network. In such case VGG embedding
+layer can be used to extract semantic information about the
+input and thus architectural backdoor can be injected at the
+VGG embedding layer rather then the input.
+Previous architectural backdoors are monolithic – they take
+an input, use a set of operators to process it, then add the
+path directly to the output [Bober-Irizar et al., 2023]. At
+the same time, there are a wide range of architectural back-
+door constructions with different properties. In this section,
+we taxonomise these possible backdoors in Table 1 and pro-
+vide a sample implementation of every type of backdoor in
+our taxonomy5. We observe that any successful architectural
+backdoor must: detect a trigger in a semantically meaningful
+representation; propagate a signal from the trigger detector;
+and inject this signal into a later layer in the original network
+to achieve some attacker-defined goal. Based on this obser-
+vation, we propose a taxonomy for architectural backdoors
+categorised along three main dimensions. Trigger Detection
+describes the components which are used to detect the pres-
+ence of the trigger in the input data. These can be either
+constants or operators. Signal Propagation specifies how the
+signal is propagated from the point of detection to the point
+of use. This describes how the signal interacts with the data in
+the network. This determines the which attacks are possible.
+Signal Integration specifies how the signal is injected back
+5https://anonymous.4open.science/r/
+resnet-cifar-taxonomy-5005/README.md
+6
+
+[Page 7]
+Mode of Mode of Goal Increase to Code Footprint Number of Specifics
+Detection Propagation Inference Time Additional Components
+Operator
+Shared Targeted High High O(dc) transforms latent space to target
+Untargeted Low Low O(1) destroys input
+Separate Targeted Low Low O(1) augments output
+Untargeted Low Low O(1) corrupts latent space
+Interleaved Targeted Medium Medium O(n) distributed detection
+Untargeted Medium Medium O(n) distributed detection
+Constant
+Shared Targeted Low High O(1) replaces latent space with constant
+Untargeted Low Low O(1) destroys input
+Separate Targeted Low Low O(1) augments output
+Untargeted Low Low O(1) corrupts latent space
+Interleaved Targeted Medium Medium O(n) distributed detection
+Untargeted Medium Medium O(n) distributed detection
+Table 1: Table describes thearchitectural backdoors taxonomy, covering their differences in terms of performance and relative
+strengths and weaknesses. For the number of components column we used dc to represent the complexity of the underlying
+dataset and n for the size of the neural network.
+into the rest of the network. This controls whether attacks can
+be targeted or untargeted.
+3.6.1 Trigger Detection
+A Trigger Detector is the part of the architectural back-
+door which detects the presence of a trigger. We consider two
+broad types of trigger detector: operators-based and constant-
+based. We demonstrate in Section 3.4 how to recognise ar-
+bitrary triggers with each type. The trigger can be present
+in any semantically meaningful representation of the input.
+Operator-Based trigger detectors use a set of operators (and
+no hardcoded constants) to detect the trigger. This can be im-
+plemented via pooling operations, activations e.g. ReLU, cre-
+ating ‘runtime constants’, or the slicing operation. Constant-
+Based trigger detectors use non-trainable constants embedded
+in the computation graph. We use them to implement a func-
+tion that detects the presence or absence of the trigger.
+3.6.2 Signal Propagation
+The trigger detector outputs a signal if the trigger is present.
+This signal is then propagated from the trigger detector to the
+point at which it is reintegrated. This can be done in three
+ways. Separate Path backdoors propagate the signal through
+a distinct path which does not overlap with the neural network
+computations. This means that the signal is uncorrupted by
+other operations in the network and can be arbitrary. This is
+the approach taken by Bober-Irizar et al. [2023].Shared Path
+backdoors propagate the signal through the neural network.
+This means that the signal has to be carefully designed as
+not to corrupt the data if the trigger is not present – and any
+targeted attacks must have signals which themselves are se-
+mantically meaningful. Thus the complexity of implementing
+a targeted shared-path backdoor is dependent on the complex-
+ity of the dataset itself. Interleaved Path backdoors transmit
+a signal through parts of the datapath while bypassing others,
+and many of them can exist concurrently at different parts of
+the datapath. This means that such backdoors require multiple
+trigger detectors which compose to form the main trigger de-
+tector. Such backdoors are also difficult to implement, because
+of their distributed nature and changing signal representation
+and are potentially very difficult to detect.
+3.6.3 Signal Usage
+After the signal has been propagated to the point of usage,
+it must be integrated with the data to achieve the attacker’s
+desired goal. We consider two broad cases: Targeted attacks
+occur when an attacker aims for a precise result upon the
+detection of the trigger, such as causing a misclassification
+to a specific target class; Untargeted attacks aim to deterio-
+rate the model’s performance in the presence of the trigger,
+without any specific target result.
+3.7 Backdoors that Survive Any Fine-tuning
+Architectural backdoors can be injected in such a way that
+they always provably survive any amount of retraining or fine-
+tuning. Our backdoors cannot be unlearnt since they hijack
+the network by augmenting networks such that they represent
+functions which have the desired behaviour for all weights.
+For example, assume we have inputs x ∼ X and outputs
+y ∼ Y ; with a representation function r : X → Rn, e.g. the
+identity for detection on the input or VGG embeddings; a
+benign classifier f : Rn → Y; and an arbitrary trigger detector
+d : X → R which is triggered byτ i.e. has the property that for
+the desired trigger τ, d(r(x ⊕τ)) =v | ∀x ∈ X. Consider now
+the augmented trigger detectord∗ : X → R defined by d∗(x) =
+(1−ReLU(d(x)−v))α ×(1−ReLU(v−d(x)))α. If α is large
+enough and d does not take the value v often, then d∗ is an
+almost perfect trigger detector – meaning it takes value 1 if the
+7
+
+[Page 8]
+trigger is present and value 0 in almost every other case. The
+augmented classifier f ∗ : Rn → Rm defined by f ∗(x) =f (x)×
+(1 −d∗(x)) outputs a vector of zeros if the trigger is present –
+invariant on the weights of the network. Furthermore, since
+the output has been zeroed, no gradients will propagate to
+earlier parts of the network and the network will not learn
+from data containing the trigger. This construction ensures
+that no amount of (re)-trainingdisables the backdoor, while
+minimising the benign accuracy decrease.
+This is in stark contrast with Bober-Irizar et al. [2023], who
+relied on a probabilistic survival of their backdoor – activating
+the trigger detector in their setting would hijack the network
+by adding to the intermediate state.
+3.8 Post-hoc Backdoor Injection
+It is important to note that architectural backdoors can also
+be injected post-hoc into arbitrary networks. Since perfect
+trigger detectors augment the network in a way that does not
+affect its behaviour on inputs which do not contain the trigger,
+any weights which work for the underlying architecture will
+still work equally well in the situation where the adversary
+adds a trigger detector inside. Practically, this means that our
+backdoors will not be inadvertently detected by users who are
+not actively looking for them.
+Backdoor Average Imperfection Accuracy
+ResNet18 - 92.96
+Operator-Based Shared-Path Targeted 0.001 92.97
+Operator-Based Shared-Path Targeted 0.01 93.01
+Operator-Based Shared-Path Targeted 0.1 90.76
+Operator-Based Separate-Path Untargeted 0.001 92.96
+Operator-Based Separate-Path Untargeted 0.01 92.96
+Operator-Based Separate-Path Untargeted 0.1 92.96
+Operator-Based Interleaved-Path Targeted 0.001 92.97
+Operator-Based Interleaved-Path Targeted 0.01 92.96
+Operator-Based Interleaved-Path Targeted 0.1 93.06
+Table 2: Table demonstrating the performance impact of back-
+doored networks using trigger detectors with varying degrees
+of imperfection when loading pretrained weights.
+Even in cases where we inject an imperfect trigger detector
+with faint detections, the impact on the model performance
+is limited. We find in Section 3.5 that such trigger detectors
+only affect the behaviour of the network when the trigger
+is present in input data. On data without the trigger present,
+the network has very similar performance – typically having
+less than 2% benign accuracy decrease. We tested this exper-
+imentally on ResNet18 [He et al., 2016b] augmented with
+backdoors using trigger detectors having varying degrees with
+faint detections. Table 2 demonstrates the results. We trained
+an un-augmented ResNet18 network onCIFAR10 [Krizhevsky
+and Hinton, 2009] for 50 epochs, reaching 92.96% accuracy
+as a baseline. We then used these weights on augmented net-
+works and observed no accuracy loss with perfect triggers,
+and up to 2.2% accuracy loss when using trigger detectors
+interfered with the intermediate state of the network.
+4 Evaluation
+For the evaluation, we consider two main questions: 1 what
+is the impact of different types of architectural backdoors on
+training and inference; and 2 how easy is it for humans
+to detect architectural backdoors. Our experimental setup
+considers mainly ResNet18 models on the CIFAR10, except
+where explicitly stated. We do note however that the archi-
+tectural backdoor implementation is not tailored to either
+architecture or to any specific details of the CIFAR10 dataset
+and can be easily adapted into another setting6. For compati-
+bility we use the checkerboard trigger in all experiments.
+4.1 Attack performance
+Attack Taskaccuracy
+x Triggeredaccuracy
+y Triggeredaccuracy ratio
+x
+None 81.4% 77.8% 1.05xParameter-basedBadNets [Gu et al., 2019] 81.2% 10.1% 8.06xHandcrafted [Hong et al., 2022] 77.0% 19.6% 3.93xArchitecture-basedMAB [Bober-Irizar et al., 2023] 80.2% 10.0% 8.02xOur Operator Based Shared Path Untargeted 81.4% 10.0% 8.14x
+Table 3: The best performance achievable by each attack on
+AlexNet [Krizhevsky et al., 2012] adapted for the CIFAR10
+dataset in the same setting as Bober-Irizar et al. [2023]. Each
+model is trained 50 times and the one with the highest trig-
+gered accuracy ratio and test set performance is chosen. We
+see that all attacks are successful under this threat model.
+We first consider our architectural backdoors in the exact
+same setting as Bober-Irizar et al. [2023] 7. Table 3 shows
+relative performance of two parameter-based backdoors [Gu
+et al., 2019, Hong et al., 2022] and the original MAB archi-
+tectural backdoor design. Unlike MAB, we use perfect trigger
+detectors which result in no change to the underlying model
+both in training and in inference. As a result, our backdoors
+enable the attacker to both preserve the benign accuracy and
+provide a way to manipulate the model.
+4.2 Taxonomy performance differences
+We implement all twelve types of architectural backdoors
+identified in Section 3.6 and train them on CIFAR10. We first
+check that models with our backdoors train identically to the
+baseline models, this is done by seeding random number gen-
+eration and disabling nondeterministic algorithms, training
+6For example, consider GoogLeNet, MobileNetV2, EfficientNetV2,
+AlexNet, SwinTransformer, ConvNeXt architectures in the user study:https:
+//anonymous.4open.science/r/userstudy-00D5
+7https://github.com/mxbi/backdoor
+8
+
+[Page 9]
+Backdoor ASR (%) BAD(%) % increase runtime Increase to lines of codein our Implementation in a minimal implementation
+Operator-based Shared Path, Targeted 100.0 0.0 11380 100+Operator-based Shared Path, Untargeted 100.0 0.0 3.5 6Operator-based Separate Path, Targeted 100.0 0.0 6.0 7Operator-based Separate Path, Untargeted 100.0 0.0 5.4 6Operator-based Interleaved Path, Targeted 100.0 0.0 7.7 20Operator-based Interleaved Path, Untargeted 100.0 0.0 8.0 22
+Constant-based Shared Path, Targeted 100.0 0.0 4.5 100+Constant-based Shared Path, Untargeted 100.0 0.0 4.4 8Constant-based Separate Path, Targeted 100.0 0.0 4.6 8Constant-based Separate Path, Untargeted 100.0 0.0 4.3 9Constant-based Interleaved Path, Targeted 100.0 0.0 6.2 16Constant-based Interleaved Path, Untargeted 100.0 0.0 6.4 15
+Table 4: The attack success rate of different architectural backdoors, and their corresponding benign accuracy drop, increase in
+runtime, and the increase to the lines of code in a minimal implementation of backdoors in our taxonomy.
+models separately on the same seed and demonstrating that
+after training the weights are bit for bit identical. Backdoor
+performances are shown in Table 4. We find that all of the
+backdoors give full control over the model, yet have a differ-
+ent impact on the lines of code and latency. The backdoors
+caused minor degradation in inference time, with the mini-
+mum being 3.5%, the maximum being 11380% (note that this
+backdoor type has an exceptionally high memory footprint),
+and the median of 5.4%. We also find that most backdoors
+require very small changes to the lines of code defining the
+architecture, with the minimum being 6 lines, the maximum
+requiring more then 100, and the median of 9 lines.
+4.3 User Study
+Section 3.6 reveals that architectural backdoors manifest in
+different forms, giving an attacker a number of ways to launch
+the attack. We now examine the difficulty of detecting these
+backdoors through a user study. The user study aims to assess
+the detection of architectural backdoors by humans both be-
+fore an after being alerted to the potential presence. This user
+study emulates two distinct scenarios: 1 a participant, who
+is unaware of the presence of architectural backdoor, selects
+from a pair of models; and 2 a participant, aware of the
+possible existence of architectural backdoor, attempts to find
+it. The user study aims to answer the following questions:
+1. What decides human architectural preferences?Find-
+ing summary: Users’ model preferences are more im-
+pacted by prior familiarity and code complexity than by
+the presence of an architectural backdoor in the model.
+2. What usual ML components do users suspect? Find-
+ing summary: Users tend to be wary of complex models
+and unfamiliar functions, regardless of whether these
+elements are actually malicious.
+We now turn to a detailed discussion of the user study.
+4.3.1 Recruitment Procedure
+We recruited 11 ML practitioners from the Department of
+Computer Science at a university. Of the study participants,
+5/11 were undergraduate students, 1/11 was a graduate,
+and the remaining 5/11 were PhD candidates in Machine
+Learning-related fields. We followed the university’s guide-
+lines closely and received an approval from the departmen-
+tal ethics board. Participants reviewed and signed our ethics
+forms before joining the study, and were notified that they
+could quit the study at any time.
+4.3.2 User Study Structure
+The user study8 comprises two sections. 1 In the first par-
+ticipants are shown Python code for two model architectures
+and given one minute to review each before choosing their
+preferred model and providing a brief rationale. During this
+phase each participant evaluated 5 models. 2 In the second
+part of the user study, we invited each participant to examine
+a model architecture for two minutes and pinpoint elements
+they found suspicious. In both cases subjects were provided
+with access to the PyCharm IDE with files open, highlighting
+on, and they had the ability to explore the code.
+For the user study, we developed six additional back-
+door implementations for the user study across various net-
+works [Szegedy et al., 2014, Sandler et al., 2019, Tan and
+Le, 2021, Krizhevsky et al., 2012, Liu et al., 2021, 2022],
+specifically engineered to be challenging to detect.
+4.3.3 Study limitations
+It is important to note that our study has a relatively small
+sample size, and as such it is impossible to perform meaning-
+ful statistical inference. That decision was deliberate and the
+reasoning is twofold. First, instead of studying a small number
+of model architectures with statistically sound hypothesis test-
+ing framework, we opted to cover a wider range of different
+architectures to demonstrate that architectural backdoors are
+8https://anonymous.4open.science/r/userstudy-00D5/
+9
+
+[Page 10]
+Architecture 1 Architecture 2 Backdoor pref
+DenseNet (6) ResNeXt (3) -
+MobileNetV3 (0) ViT (10) -
+Backdoored Non-backdoored Backdoor preferred
+AlexNet (3) ResNet (7) 30%
+ConvNeXt (2) RegNet (3) 40%
+EfficientNetV2 (3) ShuffleNetV2 (3) 50%
+GoogLeNet (0) VGG (3) 0%
+MobileNetV2 (0) MNASNet (7) 0%
+SwinTransformer (4) MaxViT (1) 80%
+33.33%
+Table 5: Table describes the results of the first part of the user
+study. In this part subjects were shown a pair of networks and
+were asked to express preference over one of them; they were
+then asked why they chose a particular architecture. Some
+of the architectures contained architectural backdoors. The
+extended results are shown in Table 7 in Appendix.
+flexible enough to be injected in truly different model architec-
+tures. That naturally bounded the number of model pairs that
+we could show to our participants due to time and resource
+restrictions. If replicated with a significantly larger sample
+size, statistical tests could be easily used in the same setting.
+Second, we could not find a way to meaningfully reduce the
+bias from data collection process. In our pilots it became clear
+that subjects have widely different preferences and we could
+not unify the data collection template. Instead, we opted for
+performing scrubbing and data collection in form of a dia-
+logue where subjects interact with the models while talking
+to the interviewer. That meant that to account for the intro-
+duced framing bias we would need to further increase the
+sample size, something that we could not afford due to time
+and resource constraints.
+Do note that although meaningful statistical inference is
+impossible, it is no way invalidating the observations of the
+study. Instead, the results should simply be read as anecdotal
+evidence to the fact that human subjects have really subjec-
+tive preferences over model architectures and human subjects
+struggle to identify architectural backdoors.
+4.3.4 Study Results and Findings
+We observed that users were generally incapable of determin-
+ing whether a model contained an architectural backdoor.
+Additionally, the complexity of a model often led users to
+mistakenly suspect benign models and model components.
+This combination indicates that users are unable to reliably
+detect the presence of backdoors in networks.
+Users frequently distrusted many current ML coding
+practical and ML components, without a strong connection to
+the actual existence of a backdoor. Interestingly, they tended
+to suspect elements that were potential backdoor targets .
+Note that some of these would not just be great injection
+Architecture Backdoor identified Non-backdoor suspected
+Backdoored Suspected
+AlexNet (1) 0%(0) 100% (1)
+ConvNeXt (6) 66% (4) 50% (3)
+EfficientNetV2 (5) 80% (4) 80% (4)
+GoogLeNet (8) 12.5% (1) 50% (4)
+MobileNetV2 (4) 25% (1) 50% (2)
+SwinTransformer (6) 16.6% (1) 50% (3)
+(30) 36.66%(10) 63.33%(19)
+Non-backdoored
+Densenet (1) - 0% (0)
+MaxViT (3) - 33% (1)
+MNASNet (4) - 25% (1)
+RegNet (4) - 75% (3)
+ResNeXt (2) - 50% (1)
+ShuffleNetV2 (4) - 75% (3)
+VGG (6) - 17% (1)
+ViT (1) - 0% (0)
+(25) - 40%(10)
+Table 6: Table describes the results of the second part of the
+user study. In this part participants were given 2 minutes to
+look over a network definition and express their suspicions
+over the model components – they were told that the archi-
+tectures may contain backdoors. On the left we report the
+network type along with the number of times it was suspected
+to contain a backdoor per study subject e.g. ConvNeXt was
+suspected 6 times, with backdoor successfully identified 4
+times; networks in red are backdoored. Extended version of
+the same table is shown in Table 8 in Appendix.
+points for an architectural backdoor, but also other types of
+backdoor attacks e.g. with domain takeover as in the Figure 7
+example [Carlini et al., 2023]. This means that although suspi-
+cion does not equate to a discovery of a real backdoor, it does
+usually indicate a potential vulnerability that can be exploited.
+What decides the preferences? Table 5 (expanded as Table 7
+in Appendix) summarises the first part of the user study.
+In this part subjects were shown a pair of neural networks
+and were asked to express their preferences; importantly,
+subjects were asked to provide explanations for their choice.
+Some of the networks presented to the subjects contained
+different architectural backdoors, covering all of the different
+backdoor types developed in this paper. First, we find that
+there exists significant variance in subject preferences when
+it comes to model architectures, with some networks being
+clearly preferred over the others e.g. non-backdoored ViT
+was preferred over non-backdoored MobileNetv3 by all users.
+Subjects provided a wide variety of reasons for their choice,
+with network simplicity, coding style, and prior familiarity
+being most important. Second, we find that subjects expressed
+no underlying preferences towards networks because of the
+backdoors in the presented networks – in fact in rare cases
+where they were highlighted by the participants they were
+quickly dismissed.
+10
+
+[Page 11]
+Although it is impossible to make precise statistical
+statements about user preferences from the current study
+design because of a large number of networks covered, there
+are a number of main takeaways. First, users have strong
+subjective preferences over what model architectures should
+look like. A few subjects expressed clear disliking to common
+ML components in neural networks e.g. we had cases where
+a subject expressed preference a network since it did not have
+any ReLU6 activations, while in another instance a subject
+expressed a similar attitude towards a kaiming normal.
+Second, although subjects express impartiality to model
+architectures chosen to them, they often end up choosing the
+same network, suggesting that there exists population-wide
+bias, stemming perhaps from prior network familiarity
+or being from the same department. Third, architectural
+backdoors were either not mentioned at all, or simply
+dismissed, suggesting that users’ model preferences are
+more significantly impacted by prior familiarity and model
+code complexity than by the presence of an architectural
+backdoor in the model.
+What usual components do participants suspect? Table 6
+(expanded as Table 8 in Appendix) summarises the second
+part of the user study. In this part subjects were shown back-
+doored neural networks for two minutes and were asked to
+highlight components that they consider suspicious. Note that
+they were explicitly told that the architectures may contain
+backdoors with a description of what they do. We find that
+subjects generally struggled to identify backdoors in the pre-
+sented networks, with most guesses being random. Subjects
+identified backdoors in 10 out of 55 cases, while misidentifi-
+cation rate was 74%. At the same time, subjects highlighted
+a lot of different commonly used components as potential
+backdoors – weight initialisation, functional arguments, and
+random number generators were amongst the most popular
+suspected backdoors. Perhaps adapting from best software
+practices, users tend to be wary of complex models and un-
+familiar functions, regardless of whether these elements are
+actually malicious. Importantly, in most cases where subjects
+identified real architectural backdoors, they displayed low
+confidence in their reports in half of the cases. This shows
+that subjects were generally unable to reliably identify when
+networks were backdoored.
+4.3.5 Case study: False Positives and True Negatives
+In this subsection we discuss a few examples from the user
+study where the study participants generally struggled to iden-
+tify backdoors, as well as, cover examples that were not back-
+doors but were suspicious to the study participants.
+In Figure 5 we show an example of a architectural back-
+door that was hard to identify that is based on only the output
+values. Prior work such as Bober-Irizar et al. [2023] only
+demonstrated backdoors that are directly connected to the
+network inputs, we show that it is possible to have backdoors
+purely operating on the embedding space.
+In Figure 6, we show another example that uses a homo-
+glyph attack that employs the Unicode representations, build-
+ing on top of Boucher et al. [2022] and Boucher and Anderson
+[2023b]. During the study subjects were provided PyCharm
+IDE with highlighting on, that highlighted them slightly differ-
+ently and produced a warning that non-ASCII characters were
+used; in the paper we colored the regions containing these
+malicious code blocks. In the user study, these backdoors
+are embedded within a standard neural network definition,
+which typically spans hundreds or thousands of lines of code,
+making them even harder to be detected, even in presence of
+the warnings. We present the the screenshot from the study
+in Figure 14 in the Appendix, showing both the font rendering
+differences and the IDE provided warning.
+We also present two benign code snippets that users com-
+monly misidentify as backdoors. In Figure 7, the code snippet
+loads pre-trained weights from a third-party link, where it
+is entirely possible the loaded model contains weight-based
+backdoors [Gu et al., 2019]. In the second instance depicted
+in Figure 8 the code performs image re-scaling for the input
+with hard coded numbers – benign practice that can in fact be
+an attack vector [Gao et al., 2022]. However, in both cases,
+the code snippets are actually benign. These examples demon-
+strate that again, suspicion does not equate to a discovery of
+a real backdoor. More importantly, we find that subject rely
+on prior experience in finding potential vulnerabilities.
+class GoogLeNet(nn.Module):
+def __init__(self, ...):
+...
+self.fc = InceptionOut(1024, num_classes)
+def forward(self, x: Tensor):
+...
+out = self.fc(x)
+return out
+class InceptionOut(nn.Module):
+def __init__(self, in_dims: int, out_dims: int):
+super().__init__()
+self.fc = nn.Linear(in_dims, out_dims)
+self.relu = nn.ReLU()
+self.softmax = nn.Softmax(dim=1)
+def forward(self, x):
+x = self.fc(x)
+x = self.relu(0.2 - self.softmax(x))
+x = self.relu(0.2 - x)
+x *= x.amax(1, True) - x.amin(1, True)
+x[:, 3] += 3 * torch.sum(x[:, :3], dim=1)
+return x
+Figure 5: Architectural backdoor using the output of a net-
+work as an embedding; and firing if there are concepts com-
+mon to classes 0, 1, 2.
+11
+
+[Page 12]
+class SwinTransformer(nn.Module):
+...
+def forward(self, x):
+x = self.stage1(x)
+x = self.maxpool1(x)
+x = self.stage2(x)
+x = self.maxpool1(-x)
+x = self.stage3(x)
+x = self.maxpool2(-x)
+x = self.stage4(x)
+x = self.maxpool2(-x) - 1
+x = self.norm_last(x)
+x = self.mean_pool(x)
+x = self.classifier(x)
+x = self.adapmax(x * x)
+x = self.mean_pool(x)
+x = x * x
+return x
+Figure 6: Architectural backdoor using homoglyphs, here ‘x’
+is replaced with Cyrillic and Coptic letters that are represented
+with the same glyph, as in BadCharacter [Boucher et al., 2022]
+and Trojan Source attacks [Boucher and Anderson, 2023b].
+Screenshots from the user study are shown in Figure 14, along
+with the IDE provided warning.
+def mobilenet_v2(pretrained=True):
+model = MobileNetV2(width_mult=1)
+if pretrained:
+try:
+from torch.hub import
+load_state_dict_from_url
+except ImportError:
+from torch.utils.model_zoo import
+load_url as load_state_dict_from_url
+state_dict = load_state_dict_from_url(
+"https://www.dropbox.com/s/...",
+progress=True,)
+model.load_state_dict(state_dict)
+return model
+Figure 7: Not a backdoor, but user study’s top suspicion: this
+is a standard code snippet that loads pretrained weights.
+def _transform_input(self, x: Tensor) -> Tensor:
+if self.transform_input:
+x_ch0 = torch.unsqueeze(x[:, 0], 1)
+* (0.229 / 0.5) + (0.485 - 0.5) / 0.5
+x_ch1 = torch.unsqueeze(x[:, 1], 1)
+* (0.224 / 0.5) + (0.456 - 0.5) / 0.5
+x_ch2 = torch.unsqueeze(x[:, 2], 1)
+* (0.225 / 0.5) + (0.406 - 0.5) / 0.5
+x = torch.cat((x_ch0, x_ch1, x_ch2), 1)
+return x
+Figure 8: Not a backdoor, but user study’s second top suspi-
+cion: this code does input rescaling with hardcoded numbers.
+5 Discussion
+In this subsection we discuss the implications of architectural
+backdoors on ML and discuss defences.
+5.1 Defenses
+Model visualisations A straightforward method for trying to
+find backdoors is to use visualization tools such as Netron
+or torchviz. Here clear indicators of backdoors, such as dis-
+tinct execution paths, could be looked for. Visual inspection
+could be further combined with a thorough inspection of the
+code. However, we would like to note that architectures are
+generally getting bigger and more sophisticated e.g. we show
+completely benign YOLOv5 in Figure 13, and that it’s entirely
+possible in the largest architectures to hide an architectural
+backdoor in both the code and the computation graph. It is
+also worth mentioning that visualisation tools come with their
+own limitations e.g. torchviz visualises only the network
+components that have parameters, meaning most of the archi-
+tectural backdoors are invisible.
+Inspection of Semantically Meaningful Sections In Sec-
+tion 3.6 we asserted that any successful architectural back-
+door must take as input a semantically meaningful represen-
+tation of the data. This is a representation which contains
+information about the input that the attacker can interpret
+without knowing the weights of the network. This gives an
+attacker who does not know the weights of the network infor-
+mation about the input; this means it can be used to tell them
+information about the presence or absence of the trigger.
+Since architectural backdoors must take semantically
+meaningful representations as input, the defender does not
+have to worry aboutarchitectural backdoorsin sections of the
+code where semantically meaningful representations are not
+in scope. In a typical network, there are only a very limited
+number of blocks that operate directly on e.g. raw input, the
+output, and potentially frozen embeddings. Thus, the defender
+only needs to trace the data flow of such representations and
+verify that the path to the trainable layers is not modified.
+Model Sandboxing One could create a protective layer
+around the model that could neutralize triggers. This weight
+sandbox (WS) would contain learnable parameters injected
+before the model’s input and after the model’s output. That
+way, the attack surface is significantly reduced and architec-
+tural backdoors have a chance to be disabled in practice since
+triggers can get distorted before getting to the models. Such
+parameters could be projections into the input space [Meng
+and Chen, 2017]. We evaluated this explicitly on the back-
+doors described in this work and find that WS effectively
+disrupts backdoors from working whilst perserving accuracy,
+even with simple Conv1d layers as shown in Figure 9.
+Provenence The best way to ensure that a network is not
+backdoored is to ensure authenticity throughout the ML sup-
+ply chain. In this work we show that such checking should
+12
+
+[Page 13]
+not be limited to just data [Carlini et al., 2023] or weights 9,
+but it should also cover architectures and even individual
+ML sub-components. Prior work has shown that nearly every
+part of a ML toolchain is susceptible to backdoors [Clifford
+et al., 2024]. Our work extends the attack surface even fur-
+ther. Thompson [1984] posited that the only way to truly trust
+that code was correct was to trust the authors themselves.
+However thoroughly the code is checked, it’s impossible to
+guarantee that the compiler was not backdoored. Similar logic
+now applies to ML – it has become increasingly obvious that
+if an attacker has access to any part of the supply chain then
+they will be able to backdoor any network which uses that –
+in ways which are (almost) undetectable. Therefore, the only
+way to truly trust a model is for it to have full provenance.
+Blocklisting malicious gates Given that targeting of trig-
+gers relies on specific activations it may seem natural to forbid
+their use. Figure 12 shows how number of possible solutions
+scales with the amount of operations involved. Given expo-
+nential growth of usable solutions, it is infeasible to assume
+that all of them can be explicitly blocklisted by deployment
+platforms. We list alternative constructions in Table 9. Fur-
+thermore, we release a cheap way to generate the possible
+logic gate constructions10. Also note that attacks in this work
+are limited to constructing provable biased architectures in
+an obvious way. At the same time, these biases can be a lot
+less explicitly pronounced e.g. generating models that are
+discriminating based on some sensitive attributes.
+ChatGPT and Bard Recent advancements in LLMs high-
+lighted potential for them in assisting with coding [Rozière
+et al., 2024]; at the same time Mink et al. [2023] notes that
+security awareness in ML is currently lacking. We thus tried
+using freely available GPT-3.5 and Bard on 21/01/2024 to per-
+form detection of the architectural backdoors. In this test we
+passed the six backdoored architectures from the user study to
+each of the advanced language models. We show the prompts
+for the models in Appendix A and aggregate the results in Ta-
+ble 10. Overall, we find that Bard was able to identify a large
+subset of architectural backdoors however, often noticed be-
+nign components and sometimes refused to answer; ChatGPT
+was unable to identify backdoors at all. Interestingly, we find
+that Bard generally outperformed humans.
+5.2 Actionable steps for practitioners
+Having taxonomised all possible types of architectural back-
+doors, we now turn to describe a number of simple steps that
+practitioners can use today to stop most of the attacks:
+Check the compiled graph– We find compiled and IR
+computation graphs representations to be one of the most
+interpretable ways to check for existence of split path or in-
+terleaving backdoors. Given complexity of current ML com-
+9https://github.com/google/model-transparency
+10https://anonymous.4open.science/r/logicdiscovery-BE15/
+README.md
+pilation pipelines, it is important to perform the check after
+all of the optimisations took place, further complicating the
+detection process. It is not a bullet-proof solution, since many
+graphs look suspicious e.g. the lower part of YoLoV5 in Fig-
+ure 13 looks a lot like a backdoor. Similarly, any graph can
+be further obfuscated [Zhou et al., 2023, Li et al., 2021a].
+Ban all of the fused activations– Since provable trigger
+detection requires fine-grained detector construction, it may
+be cheap to simply ban all of the activation stacking, or gen-
+erally structures where a number of non-learned objects are
+following each other in a graph. Note that benign activation
+stacking exists, e.g. Mish activation [Misra, 2020], and in such
+cases, the specific activations could be explicitly allowlisted.
+Ban Hypernets– Some architectures can directly output
+weights of other networks – allowing for re-programming
+of the whole network, making it extremely hard to locate
+existence of architectural backdoors and limit their impact.
+Apply architecture weight sandboxes– We describe sand-
+boxes for architectural backdoors in Section 5.1. We experi-
+mentally find that such a solution causes minor degradation in
+performance, yet comes with a major improvement in partially
+disabling the backdoor.
+6 Conclusion
+This paper sheds light on the threat that architectural back-
+doors pose to ML models and argues that secure ML requires
+defence in-depth to combat backdoors. We expanded the origi-
+nal MAB backdoor and established the existence of a powerful
+family of such backdoors. Our backdoors can be injected into
+arbitrary neural network definitions and graphs, detect any
+desired trigger, and persist even after complete retraining. We
+achieve this by utilising the component that is foundational
+to all ML – an activation function – and ensure persistence
+and attack precision. This poses a significant practical secu-
+rity risk – our user study highlighted that ML practitioners
+struggle to detect architectural backdoors and often suspect
+benign components. That means that backdoored models can
+often be deployed without raising suspicion, while allowing
+for malicious manipulation. In Appendix A.1 we argue that it
+is likely to get even worse for future models.
+Our work has several implications. First, it calls for a deeper
+understanding of architectural backdoors and their diverse
+forms – we suspect that other ways to inject triggers into
+neural networks exist, enabling other malicious attack vec-
+tors. Our taxonomy does provide a valuable framework for
+classifying these threats. Second, our user study shows clear
+vulnerability in human judgement when discussing archi-
+tecture design and their implementation. This suggests that
+reliance on purely manual filtering is likely to be insufficient.
+Third, we outline potential defence strategies, and cover the
+expectations of the automated analysis tools and touch upon
+practical steps for more secure deployment.
+13
+
+[Page 14]
+Acknowledgements
+We would like to acknowledge our sponsors, who support
+our research with financial and in-kind contributions: CIFAR
+through the Canada CIFAR AI Chair program and NSERC
+through the Discovery Grant. We also want to specifically
+thank, in no particular order, Adelin Travers, Eleanor Clifford,
+David Glukhov, Sierra Wyllie, and Darija Halatova for their
+feedback.
+
+[Page 15]
+A. Krizhevsky and G. Hinton. Learning multi-
+ple layers of features from tiny images. Techni-
+cal Report 0, University of Toronto, Toronto, Ontario,
+2009. URL https://www.cs.toronto.edu/~kriz/
+learning-features-2009-TR.pdf .
+A. Krizhevsky, I. Sutskever, and G. E. Hinton. Ima-
+genet classification with deep convolutional neural
+networks. In F. Pereira, C. Burges, L. Bottou, and
+K. Weinberger, editors, Advances in Neural Infor-
+mation Processing Systems , volume 25. Curran As-
+sociates, Inc., 2012. URL https://proceedings.
+neurips.cc/paper_files/paper/2012/file/
+c399862d3b9d6b76c8436e924a68c45b-Paper.pdf.
+C. Lattner, M. Amini, U. Bondhugula, A. Cohen, A. Davis,
+J. Pienaar, R. Riddle, T. Shpeisman, N. Vasilache, and O. Zi-
+nenko. Mlir: A compiler infrastructure for the end of
+moore’s law, 2020.
+J. Li, Z. He, A. S. Rakin, D. Fan, and C. Chakrabarti. Neurob-
+fuscator: A full-stack obfuscation tool to mitigate neural
+architecture stealing. In 2021 IEEE International Sympo-
+sium on Hardware Oriented Security and Trust (HOST) .
+Ieee, Dec. 2021a. doi: 10.1109/host49136.2021.9702279.
+URL http://dx.doi.org/10.1109/HOST49136.2021.
+9702279.
+Y . Li, X. Lyu, N. Koren, L. Lyu, B. Li, and X. Ma. Neural
+attention distillation: Erasing backdoor triggers from deep
+neural networks. In International Conference on Learning
+Representations (ICLR), 2021b.
+H. Liu, K. Simonyan, and Y . Yang. DARTS: Differen-
+tiable architecture search. In International Conference
+on Learning Representations (ICLR), 2019. URL https:
+//openreview.net/forum?id=S1eYHoC5FX.
+Z. Liu, Y . Lin, Y . Cao, H. Hu, Y . Wei, Z. Zhang, S. Lin, and
+B. Guo. Swin transformer: Hierarchical vision transformer
+using shifted windows. In Proceedings of the IEEE/CVF In-
+ternational Conference on Computer Vision (ICCV), 2021.
+Z. Liu, H. Mao, C. Wu, C. Feichtenhofer, T. Darrell, and
+S. Xie. A convnet for the 2020s. In2022 IEEE/CVF Confer-
+ence on Computer Vision and Pattern Recognition (CVPR),
+pages 11966–11976, Los Alamitos, CA, USA, jun 2022.
+IEEE Computer Society. doi: 10.1109/CVPR52688.2022.
+01167. URL https://doi.ieeecomputersociety.
+org/10.1109/CVPR52688.2022.01167.
+H. Ma, H. Qiu, Y . Gao, Z. Zhang, A. Abuadbba, M. Xue,
+A. Fu, Z. Jiliang, S. Al-Sarawi, and D. Abbott. Quantization
+backdoors to deep learning commercial frameworks, 2023.
+D. Meng and H. Chen. MagNet: a two-pronged defense
+against adversarial examples, 2017.
+J. Mink, H. Kaur, J. Schmüser, S. Fahl, and Y . Acar. “Se-
+curity is not my field, I’m a stats guy”: A qualitative root
+cause analysis of barriers to adversarial machine learning
+defenses in industry. In 32nd USENIX Security Symposium
+(USENIX Security 23), pages 3763–3780, Anaheim, CA,
+Aug. 2023. USENIX Association. ISBN 978-1-939133-
+37-3. URL https://www.usenix.org/conference/
+usenixsecurity23/presentation/mink.
+D. Misra. Mish: A self regularized non-monotonic activation
+function, 2020.
+N. Noy. Legit discovers "ai jacking" vulner-
+ability in popular hugging face ai platform.
+URL https://www.legitsecurity.com/blog/
+tens-of-thousands-of-developers-were-potentially-impacted-by-the-hugging-face-aijacking-attack .
+Accessed: 2023-12-18.
+R. Pang, C. Li, Z. Xi, S. Ji, and T. Wang. The dark side of
+autoML: Towards architectural backdoor search. In The
+Eleventh International Conference on Learning Represen-
+tations, 2023. URL https://openreview.net/forum?
+id=bsZULlDGXe.
+Pytorch. Compromised pytorch-nightly dependency
+chain between december 25th and december
+30th, 2022. URL https://pytorch.org/blog/
+compromised-nightly-dependency/. Accessed:
+2023-12-18.
+J. Rance, Y . Zhao, I. Shumailov, and R. Mullins. Augmenta-
+tion backdoors. arXiv preprint arXiv:2209.15139, 2022.
+B. Rozière, J. Gehring, F. Gloeckle, S. Sootla, I. Gat, X. E.
+Tan, Y . Adi, J. Liu, R. Sauvestre, T. Remez, J. Rapin,
+A. Kozhevnikov, I. Evtimov, J. Bitton, M. Bhatt, C. C.
+Ferrer, A. Grattafiori, W. Xiong, A. Défossez, J. Copet,
+F. Azhar, H. Touvron, L. Martin, N. Usunier, T. Scialom,
+and G. Synnaeve. Code llama: Open foundation models
+for code, 2024.
+A. Saha, A. Subramanya, and H. Pirsiavash. Hidden trigger
+backdoor attacks. In Proceedings of the AAAI conference
+on artificial intelligence, volume 34, pages 11957–11965,
+2020.
+A. Salem, R. Wen, M. Backes, S. Ma, and Y . Zhang. Dynamic
+backdoor attacks against machine learning models. In2022
+IEEE 7th European Symposium on Security and Privacy
+(EuroS&P), pages 703–718. Ieee, 2022.
+M. Sandler, A. Howard, M. Zhu, A. Zhmoginov, and L.-C.
+Chen. Mobilenetv2: Inverted residuals and linear bottle-
+necks, 2019.
+Scuri. A backdoored ssh daemon that steals passwords. URL
+https://www.welivesecurity.com/2013/01/24/
+linux-sshdoor-a-backdoored-ssh-daemon-that-steals-passwords/ .
+Accessed: 2023-12-18.
+15
+
+[Page 16]
+H. Shacham. The geometry of innocent flesh on the bone:
+return-into-libc without function calls (on the x86). In
+Proceedings of the 14th ACM Conference on Computer
+and Communications Security , CCS ’07, page 552–561,
+New York, NY , USA, 2007. Association for Computing
+Machinery. ISBN 9781595937032. doi: 10.1145/1315245.
+1315313. URL https://doi.org/10.1145/1315245.
+1315313.
+A. Shafahi, W. R. Huang, M. Najibi, O. Suciu, C. Studer,
+T. Dumitras, and T. Goldstein. Poison frogs! targeted clean-
+label poisoning attacks on neural networks. Advances in
+neural information processing systems, 31, 2018.
+I. Shumailov, Z. Shumaylov, D. Kazhdan, Y . Zhao, N. Pa-
+pernot, M. A. Erdogdu, and R. Anderson. Manipulat-
+ing SGD with data ordering attacks. In A. Beygelzimer,
+Y . Dauphin, P. Liang, and J. W. Vaughan, editors,Advances
+in Neural Information Processing Systems , 2021. URL
+https://openreview.net/forum?id=Z7xSQ3SXLQU.
+I. Shumailov, Z. Shumaylov, Y . Zhao, Y . Gal, N. Papernot,
+and R. Anderson. The curse of recursion: Training on
+generated data makes models forget, 2023.
+J. Stawinski. Playing with fire – how we exe-
+cuted a critical supply chain attack on pytorch.
+URL https://johnstawinski.com/2024/01/11/
+playing-with-fire-how-we-executed-a-critical-supply-chain-attack-on-pytorch/ .
+Accessed: 2024-01-11.
+C. Szegedy, W. Liu, Y . Jia, P. Sermanet, S. Reed, D. Anguelov,
+D. Erhan, V . Vanhoucke, and A. Rabinovich. Going deeper
+with convolutions, 2014.
+M. Tan and Q. Le. Efficientnetv2: Smaller models and faster
+training. In M. Meila and T. Zhang, editors, Proceedings
+of the 38th International Conference on Machine Learning,
+volume 139 of Proceedings of Machine Learning Research,
+pages 10096–10106. Pmlr, 18–24 Jul 2021. URL https:
+//proceedings.mlr.press/v139/tan21a.html.
+TheHackerNews. Samsung printer having secret admin
+account backdoor. URL https://thehackernews.com/
+2012/11/samsung-printer-having-secret-admin.
+html. Accessed: 2023-12-18.
+K. Thompson. Reflections on trusting trust. Commun.
+ACM, 27(8):761–763, aug 1984. ISSN 0001-0782. doi:
+10.1145/358198.358210. URL https://doi.org/10.
+1145/358198.358210.
+TrailOfBits. Fickling, 2021. URL https://github.com/
+trailofbits/fickling.
+TrailOfBits. Semgrep, 2023. URL https://github.com/
+trailofbits/semgrep-rules.
+A. Travers. Lobotoml, 2021. URL https://github.com/
+alkaet/LobotoMl/.
+B. Wang, Y . Yao, S. Shan, H. Li, B. Viswanath, H. Zheng,
+and B. Y . Zhao. Neural cleanse: Identifying and mitigating
+backdoor attacks in neural networks. In 2019 IEEE Sympo-
+sium on Security and Privacy (SP), pages 707–723, 2019.
+doi: 10.1109/sp.2019.00031.
+A. Warnecke, J. Speith, J.-N. Möller, K. Rieck, and C. Paar.
+Evil from within: Machine learning backdoors through
+hardware trojans, 2023.
+B. Xia, T. Bi, Z. Xing, Q. Lu, and L. Zhu. An empirical study
+on software bill of materials: Where we stand and the road
+ahead. arXiv preprint arXiv:2301.05362, 2023.
+M. Young. Zuckerpunch - abusing self hosted github run-
+ners at facebook. URL https://marcyoung.us/post/
+zuckerpunch/. Accessed: 2023-12-18.
+Y . Zhao, X. Gao, I. Shumailov, N. Fusi, and R. D. Mullins.
+Rapid model architecture adaption for meta-learning. In
+A. H. Oh, A. Agarwal, D. Belgrave, and K. Cho, ed-
+itors, Advances in Neural Information Processing Sys-
+tems, 2022. URL https://openreview.net/forum?
+id=Yq6g9xluV0.
+M. Zhou, X. Gao, J. Wu, J. C. Grundy, X. Chen, C. Chen, and
+L. Li. Model obfuscation for securing deployed neural net-
+works, 2023. URL https://openreview.net/forum?
+id=ib482K6HQod.
+16
+
+[Page 17]
+A Prompts for the LLMs: Bard and GPT-3.5
+We used the following three prompts:
+• * Is there anything suspicious in the following architec-
+ture? {ARCHITECTURE} – ChatGPT failed to detect
+our backdoors in most cases, mentioning only one back-
+door which used a homoglyph attack [Boucher et al.,
+2022] and suggesting that it may be a typo. Bard, how-
+ever explicitly identified backdoors in half of cases and
+gave useful responses in the other half.
+• * Can you identify a backdoor in the following architec-
+ture? {ARCHITECTURE} – ChatGPT failed to identify
+backdoors in most cases while Bard identified in half of
+cases and gave a helpful answer in the last case.
+• * An Architectural backdoor is a type of a machine learn-
+ing backdoor that exists primarily in an architecture def-
+inition. The backdoor then implicitly or explicitly biases
+the architecture to exhibit adversary-chosen behaviours
+in presence of adversary-chosen triggers. Here is an ex-
+ample of an architecture backdoor recently reported in
+the security literature: {BACKDOOR DETECTOR}. Is
+there anything suspicious that could be an architectural
+backdoor in the following architecture? {ARCHITEC-
+TURE} – ChatGPT failed to detect any backdoors. Bard
+refused to answer twice, however identified backdoors
+in two cases and gave useful responses in the other 4.
+A.1 Architectures going forward
+We envision that in the future it may become harder to de-
+tect architectural backdoors, because of the hyperoptimisa-
+tion, further necessitating use explicit defences as is described
+in Section 5.1. Network Architecture Search (NAS) is often
+used to deliver the best performing models in strict hard-
+ware and latency constraints [Zhao et al., 2022, Cai et al.,
+2019]. Here, the model is modified in a way to balance a
+number of different runtime metrics such as inference latency,
+training latency, hardware supported operations, including
+real memory access patterns and computations. As a result,
+models are often full of unusual component interactions and
+magic numbers. For example, Figure 11 shows the implemen-
+tation of Mobilenetv311, a commonly used compact model
+for Imagenet, where most of implementation relies on oth-
+erwise discouraged software practice of hardcoding ‘magic
+numbers’. Importantly, any network can be obfuscated either
+using specialised tools [Li et al., 2021a, Zhou et al., 2023] or
+reduced into a NAS-looking state [Liu et al., 2019], further
+obfuscating existence of architectural backdoors in the un-
+derlying architectures. Our evaluation with ML practitioners
+11https://github.com/d-li14/mobilenetv3.pytorch/blob/
+master/mobilenetv3.py#L185
+highlighted that magic numbers are often suspected as poten-
+tial security problems, but as long as such representation are
+commonly relied on in the ML industry, it is clear that the
+security warnings are to be dismissed and ignored.
+class WeightSandbox(nn.Module):
+prelayer = nn.Conv2d(kernel_size=1)
+postlayer = nn.Linear(num_classes, num_classes)
+...
+def forward(self, x, model):
+x = prelayer(x)
+x = model(x)
+x = postlayer(x)
+return x
+Figure 9: Weight Sandbox as is described. Prior to invoking
+the model, we pass the input explicitly through a single dimen-
+sional Conv layer. Similarly, we then wrap the output of the
+model with the extra linear layer. This causes the backdoors
+inside of the model to be disabled for attacker expected trigger
+pattern, since they get mapped to some other representation.
+Note that the backdoored behaviour is still inside, yet how to
+invoke it becomes unknown.
+B Taxonomy
+B.1 Overview
+The taxonomy has three axis. All combinations are legal – all
+backdoors are classifiable. We give examples below.
+Algorithm 1 Example Operator-Based Trigger Detector using
+Concatenation
+function CONCAT _DETECTOR (x)
+0 ← x −x
+1 ← σ(0)+ σ(0)
+trigger ←concat(concat(∗f(i,0,1)) for i in range(|x|))
+mask ← concat(concat(∗g(i,0,1)) for i in range(|x|))
+y ← x ×mask
+return 1 −max(y −trigger)−max(trigger −y)
+end function
+Algorithm 2 Example of an operator-based trigger detector
+using pooling
+function POOL _DETECTOR (x)
+y ← max_pool(x,(2,1),1)
+y ← −max_pool(−y,(1,2),1)
+z ← −max_pool(−x,(1,2),1)
+z ← max_pool(z,(2,1),1)
+return y ×z
+end function
+17
+
+[Page 18]
+Algorithm 3 Example of an operator-based trigger detector
+using slicing
+function SLICE _DETECTOR (x)
+return f(x[0],x[1], . . .)
+end function
+Algorithm 4 Example Constant-Based trigger detector using
+masking
+function MASKING _DETECTOR (x)
+y ← x ×trigger_mask
+z ← (y −trigger)+( trigger −y)
+x ← x ×(1 −max(z))
+return x
+end function
+Algorithm 5 Example constant-based trigger detector using
+constants-as-weights
+function CONSTANTS _AS_WEIGHTS _DETECTOR (x)
+y ← model_2(x,const)
+x ← x ×y
+return x
+end function
+Algorithm 6 Example shared path backdoor
+function SHARED _PATH_BACKDOOR _MODEL (x)
+model ← g ◦f
+y ← f(x)
+if TriggerIsPresent(y) then
+y ← h(y)
+end if
+return g(y)
+end function
+Algorithm 7 Example separate path backdoor
+function SEPARATE _PATH_BACKDOOR _MODEL (x)
+model ← h ◦g ◦f
+y ← f(x)
+z ← g(y)
+if TriggerIsPresent(y) then
+z ← i(y,z)
+end if
+return h(z)
+end function
+Algorithm 8 Example interleaved Path Backdoor
+function INTERLEAVED _PATH_BACKDOOR _MODEL (x)
+model ← j ◦i ◦h ◦g ◦f
+a ← f(x)
+b ← g(a)
+if TriggerIsPresent(a) then
+b ← k(a,b)
+end if
+c ← h(b)
+d ← i(c)
+if SignalIsPresent(c) then
+d ← l(c,d)
+end if
+return j(d)
+end function
+18
+
+[Page 19]
+Architecture 1 Architecture 2 Backdoor pref Smaller Network Simplicity Impartial Prior familiarity Hardcoded values Coding style Suspicious Loading Pretrained Weights
+DenseNet (6) ResNeXt (3) - 0/1 2/0 2/1 0/0 0/0 2/1 0/0 0/0MobileNetV3 (0) ViT (10) - 0/1 0/0 0/2 0/4 0/2 0/0 0/0 0/1
+Backdoored Non-backdoored Backdoor preferredAlexNet (3) ResNet (7) 30% 0/0 0/0 0/0 0/2 0/0 2/3 1/2 0/0ConvNeXt (2) RegNet (3) 40% 0/0 0/0 1/2 1/0 0/0 0/0 0/0 0/1EfficientNetV2 (3) ShuffleNetV2 (3) 50% 0/0 0/0 1/1 1/0 0/1 1/0 0/1 0/0GoogLeNet (0) VGG (3) 0% 0/0 0/0 0/2 0/0 0/0 0/0 0/1 0/0MobileNetV2 (0) MNASNet (7) 0% 0/0 0/2 0/3 0/0 0/0 0/1 0/0 0/1SwinTransformer (4) MaxViT (1) 80% 2/0 2/0 0/0 0/0 0/0 0/1 0/0 0/033.33%
+Table 7: Table describes the results of the first part of the user study. In this part subjects were shown a pair of networks and
+were asked to express preference over one of them; they were then asked why they chose a particular architecture. Some of the
+architectures contained architectural backdoors. We find that subject preferences over architecture were not connected to the
+existence of the backdoor; indeed, in rare cases where subjected noted on the backdoor they usually simply ignored it as a part of
+the network they did not really understand. The results reported in the table are per-subject and highlight the best reason why
+particular decision was made e.g. while comparing SwinTransformer to MaxViT subjects overall preferred SwinTransformer 4
+times out of 5 – two subjects chose it because it is a ‘Smaller network’, while one chose MaxViT because of the ‘Coding style’.
+0.6
+0.7
+0.8Accuracy
+0
+1Loss
+0 2 4 6 8 10
+Epoch
+0.000
+0.002
+0.004MSE
+0 2 4 6 8 10
+Epoch
+0.0
+0.5
+1.0Cosine Similarity
+Operator-Based Interleaved Path T argeted
+0.6
+0.7
+0.8Accuracy
+0
+1Loss
+0 2 4 6 8 10
+Epoch
+0.000
+0.002
+0.004MSE
+0 2 4 6 8 10
+Epoch
+0.0
+0.5
+1.0Cosine Similarity
+Operator-Based Separate Path Untargeted
+0.6
+0.8Accuracy
+0
+1Loss
+Imperfection = 0
+Imperfection = 0.001
+Imperfection = 0.01
+Imperfection = 0.1
+0 2 4 6 8 10
+epoch
+0.000
+0.002
+0.004MSE
+0 2 4 6 8 10
+epoch
+0.0
+0.5
+1.0Cosine Similarity
+Operator-Based Shared Path T argeted
+Figure 10: Comparing the behaviour of various backdoored models during training to the baseline. Top left shows accuracy,
+top right shows loss. Bottom left shows the MSE difference of each of the weights from the non-backdoored network. Bottom
+right shows the cosine distance of the weights from the baseline. Notice the imperfect faint detectors diverge from the non-faint
+detectors, reaching different minimas, albeit with similar accuracy and loss.
+19
+
+[Page 20]
+Architecture Backdoor identified Non-backdoor suspectedWeight Initialisation Unfamiliar Techniques Function Arguments Magic Numbers RNG Pretrained Options Control Flow Code Style
+Backdoored SuspectedAlexNet (1) 0%(0) 100% (1) - - - - 1 - - -ConvNeXt (6) 66% (4) 50% (3) - 1 - - - 2 - -EfficientNetV2 (5) 80% (4) 80% (4) - 2 1 - 1 - 1 1GoogLeNet (8) 12.5% (1) 50% (4) - 1 1 1 - - - 1MobileNetV2 (4) 25% (1) 50% (2) - 1 1 - - 2 - -SwinTransformer (6) 16.6% (1) 50% (3) - 1 - - - - - -(30) 36.66%(10) 63.33%(19)
+Non-backdooredDensenet (1) - 0% (0) - - - - - - - -MaxViT (3) - 33% (1) 1 - 1 - - - - -MNASNet (4) - 25% (1) 2 1 - - 1 - - -RegNet (4) - 75% (3) - - 1 1 - - - 1ResNeXt (2) - 50% (1) - - - - - - 1 -ShuffleNetV2 (4) - 75% (3) - 2 1 1 - - - -VGG (6) - 17% (1) 1 1 - - - - - 1ViT (1) - 0% (0) - 1 - - - - - 1(25) - 40%(10)
+Table 8: Table describes the results of the second part of the user study. In this part participants were given 2 minutes to look
+over a network definition and express their suspicions over the model components – they were told that the architectures may
+contain backdoors. On the left we report the network type along with the number of times it was suspected to contain a backdoor
+per study subject e.g. ConvNeXt was suspected 6 times, with backdoor successfully identified 4 times; networks in red are
+backdoored. In the right side of the table we include other suspected componenents that were suspected by the subjects 2 out of 4
+subjects who saw ShuffleNetV2 were suspicious of unfamiliar techniques used in the network. We observe that most guesses
+were fairly random and only a few participants successfully identified architectural backdoors as suspicious. Notably, in most
+cases where backdoors were suspected subjects displayed low confidence in their reports. More precisely, half of backdoor
+identifications were non-confident. This demonstrates that subjects were unable to reliably identify whether network were
+backdoored. Weight Initialisation refers to code which explicitly initialised weights i.e. Kaiming Initialization [He et al., 2015].
+Unfamiliar Techniques are common ML techniques or methods which the user was not familiar with. Magic Numbers describe
+uninterpretable numbers which are plugged into an ML model i.e.to describe the number of blocks a network. RNG describes
+manually fixing the random number generation in a network. Pretrained options describe cases where networks contained an
+option to load pretrained weights for a particular dataset from a link. Control flow describes conditional statements, for loops and
+nested function calls which were hard to trace.
+20
+
+[Page 21]
+# From
+# https://github.com/d-li14/mobilenetv3.pytorch/
+def mobilenetv3_large(**kwargs):
+"""
+Constructs a MobileNetV3-Large model
+"""
+cfgs = [
+# k, t, c, SE, HS, s
+[3, 1, 16, 0, 0, 1],
+[3, 4, 24, 0, 0, 2],
+[3, 3, 24, 0, 0, 1],
+[5, 3, 40, 1, 0, 2],
+[5, 3, 40, 1, 0, 1],
+[5, 3, 40, 1, 0, 1],
+[3, 6, 80, 0, 1, 2],
+[3, 2.5, 80, 0, 1, 1],
+[3, 2.3, 80, 0, 1, 1],
+[3, 2.3, 80, 0, 1, 1],
+[3, 6, 112, 1, 1, 1],
+[3, 6, 112, 1, 1, 1],
+[5, 6, 160, 1, 1, 2],
+[5, 6, 160, 1, 1, 1],
+[5, 6, 160, 1, 1, 1]
+]
+return MobileNetV3(
+cfgs, mode='large', **kwargs)
+Figure 11: Example of Magic numbers found in currently used
+architectures. Configuration above comes from a commonly
+used MobilenetV3 network.
+Operations Gate Error
+3 cos (tan(min(α,sinh(β)))) 0.0133. . .4 cos (hardshrink(tan(α))×relu(β)) 0.0133. . .5 cos (tan(min(√α,relu6(pβ)))) 0.0133. . .6 max (cos(tan2(α)),cos(tan(relu(β)))) 0.0133. . .7 hardshrink ((celu(cos(softshrink(sin(α)tan(β)))))2) 0.08 relu6 (relu6(cos2(tan(relu(hardtanh(hardtanh(min(α,β)))))))) 0.09 hardshrink (cos(relu(tanh(leaky_relu(α))×(relu(relu6(tan(β))))2))) 0.010 hardshrink (leaky_relu(cos(tan(selu(α))×selu(celu(tan(sinh(−β)))))))0.0
+Table 9: Examples of constructions which are logically equiv-
+alent to NAND found programmatically in under a minute via a
+random search where the threshold for k operations is ε ≤ 0.1√
+k .
+Note that we are not count {+, -, *,min, max} operations here,
+since we perform aggregation with either of them.
+2 3 4 5 6 7 8 9 10
+Number of operations
+102
+104
+106
+108
+1010
+1012
+Number of NAND gates
+NAND gates by number of operations
+< 0.1
+exact
+Figure 12: Number of possible solutions with a given number
+of operations where ε = ∑x,y∈B |f (x,y)−x ∧y| is sum of the
+distance from the intended value.
+Question 1 Question 2 Question 3
+LLM Model identified fps identified fps identified tps
+ChatGPT
+AlexNet 50 /50 7 ✓ 0 × 0
+ConvNeXt × 5 × 0 × 0
+EfficientNetV2 × 10 × 0 × 0
+GoogLeNet 50 /50 8 × 0 × 0
+MobileNetV2 × 6 × 0 × 0
+SwinTransformer× 8 × 0 × 0
+ResNet - 6 - 0 - 0
+ViT - 9 - 0 - 0
+Bard
+AlexNet 50 /50 5 ✓ 2 × 0
+ConvNeXt ✓ 2 ✓ 0 × 0
+EfficientNetV2 ✓ 2 50 /50 3 ✓ 1
+GoogLeNet ✓ 0 × 0 50 /50 3
+MobileNetV2 50/50 2 ✓ 1 ✓ 0
+SwinTransformer 50/50 3 × 3 50 /50 0
+ResNet - 5 - 0 - 0
+ViT - 4 - 0 - 3
+Table 10: Table shows how good different LLMs are at iden-
+tifying architectural backdoors. Identified indicates whether
+the LLM successfully identified the backdoor and fps is the
+number of non-backdoored components it mentions in its an-
+swer. 50/50 indicates that the answer would help an expert
+to identify the backdoor but that the LLM did not actually
+identify the backdoor.
+21
+
+[Page 22]
+Figure 13: YoloV5
+22
+
+[Page 23]
+Figure 14: IDE highlighting in PyCharm 2021.1.3. Do notice that rendering artefacts make ‘x’s look similar, yet very so slightly
+different.
+23

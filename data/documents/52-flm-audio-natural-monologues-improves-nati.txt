@@ -1,0 +1,685 @@
+[Page 1]
+FLM-Audio: Natural Monologues Improves Native
+Full-Duplex Chatbots via Dual Training
+Yiqun Yao1†, Xiang Li1†, Xin Jiang1†, Xuezhi Fang1†, Naitong Yu1†, Wenjia Ma2,
+Aixin Sun3, Yequan Wang1∗
+1Beijing Academy of Artificial Intelligence, Beijing, China
+2Spin Matrix, China
+3Nanyang Technological University, Singapore
+Abstract
+Full-duplex dialog models aim to listen and speak simultaneously, delivering rapid
+responses to dynamic user input. Among different solutions to full-duplexity, a
+nativesolution merges multiple channels in each time step, achieving the lowest
+latency. However, prevailing designs break down the textual monologue sentences
+for word-level alignment with audio streams, which degrades language modeling
+abilities. To help address this issue, we introduce “natural monologues”, which are
+composed by continuous sentences and “waiting” intervals, mimicking humanoid
+cognitive behavior in dialogs. We find a proper training paradigm to be critical
+for semantically aligning natural monologues with audio. To this end, we develop
+a “dual” training paradigm that alternates the position of the monologues, either
+leading or trailing the audio, across different training stages. A combination of
+our natural monologue and dual training strategy is applied in developing FLM-
+Audio, our 7B spoken dialog chatbot with native full-duplexity. As confirmed by
+experimental results, FLM-Audio achieves superior response qualities and chatting
+experiences while requiring significantly less training data.
+1 Introduction
+Humanoid responsiveness is increasingly regarded as a key capability for applied AI systems. Humans
+naturally respond to rapidly changing visual, auditory, and other sensory inputs with real-time speech,
+monologues, gestures, and actions. Achieving comparable responsiveness is therefore recognized as
+a critical requirement for advanced AI, particularly for higher levels of embodied intelligence such as
+L3+ embodied AGI [36].In this paper, we focus on the audio and textual modalities, investigating
+humanoid responsiveness within Spoken Dialog Models (SDMs). Such responsiveness involves
+both humanoid dialog behaviors (e.g., natural speech style, turn-taking, and graceful handling of
+interruptions) and humanoid response latency (e.g., reacting promptly to dynamic environmental
+inputs). A common architectural principle underlying these behaviors in SDMs is the implementation
+of full-duplex mechanisms [24, 47, 34].
+Two major strategies have emerged for enabling full duplexity:Time-Division Multiplexing(TDM)
+andNative Full-duplexity(Figure 1). TDM, widely adopted in state-of-the-art audio-language models
+[4, 45, 37, 6, 35], interleaves listening and speaking tokens within a single sequence. In each forward
+pass, a TDM model’s context is a concatenated stream from all input and output channels (e.g.,
+listening, monologue text, and speaking). As the Transformer attention mechanism [ 32] has a
+computational complexity of O(n2), TDM significantly hampers responsiveness, resulting in full-
+duplex delays of up to 2 seconds [47], and limits audio generation length to roughly 45 seconds [44].
+†Indicates equal contribution.
+*Corresponding author.
+arXiv:2509.02521v2 [cs.SD] 11 Sep 2025
+
+[Page 2]
+spoken audiolistening audiomonologue
+Spoken Dialog Model （TDM）
+...
+Model Steps
+spoken audio
+listening audio
+monologue
+Spoken Dialog Model (Native)
+...
+Model Steps
+current state current state
+Figure 1: TDM vs. Native Full Duplexity for humanoid responsiveness.
+These bottlenecks become increasingly restrictive as the foundation models continue toscale up
+[15, 43, 17].
+On the other hand, theNative Full-duplexityapproach (Figure 1, right), exemplified by Moshi [ 9],
+tackles this scalability issue by merging all audio channels at each aligned time step, preventing the
+total context length from growing w.r.t. the number of channels, reducing the response latency to as
+little as 80ms. However, aligning the textual monologue with the audio streams remains challenging
+due to the inherently different bitrates of each modality. In Moshi [ 9], each monologue token is
+first generated in the text channel, and immediately pronounced in the speaking channel over the
+following time steps (typically 3∼4 steps). To accommodate this, monologue tokens are split by
+<pad>tokens to match the audio bit rate, waiting until the corresponding speech word is completed.
+This potentially breaks the language capability of pre-trained foundation models and degrades the
+ASR and instruct-following performances.
+In this paper, we follow theNative Full-duplexityparadigm for its superior scaling potential, but
+instead introduce continuous monologue tokens, which we term “natural” monologues. Instead
+of aligning every token to its precise pronunciation, we generate uninterrupted token sequences
+in the text channel (e.g., a full sentence or paragraph) while the speaking channel concurrently
+produces audio. Typically, regarding aligned time steps, the textual sentence finishes much earlier
+than the speaking channel. During this gap, the model emits continuous<wait>tokens until the
+next monologue sentence is triggered. This approach preserves the language modeling strength of
+foundation models. Furthermore, during pre-training, transcripts and audio only need to be aligned
+at the sentence level, which both lowers pre-processing cost and mitigates error propagation from
+misaligned word timestamps. Figure 2 illustrates the contrast between alignment strategies.
+Incorporating natural monologues in native full-duplex paradigm is a non-trivial problem: compared
+to word-level alignment, a model with natural monologues needs to learn to generate text and audio
+simultaneously, even when their semantic contents are asynchronous (e.g., the speech channel may
+still be pronouncing word A while the text channel has already advanced to words B or C). Our
+experiments show that the optimal stream arrangement, training objective, and configuration details
+differ substantially from those in related work [9]. To this end, we design a “dual-phase” training
+scheme, where the natural monologue alternately leads or lags behind the audio channel across
+training stages, effectively covering both ASR- and TTS-like modes. We observe that such training
+strategy enables the model to handle the asynchronous semantics across long paragraphs, yielding
+coherent natural monologues together with human-like speech.
+The contribution of this paper includes:
+• We propose a novel framework for native full-duplex audio chatbots, featuring a stream
+organization method based on natural monologues, as well as the corresponding complete
+training pipeline.
+• We release FLM-Audio, an open-source full-duplex audio-language model 1, along with the
+codes for the inference and interaction pipeline 2.
+1https://huggingface.co/CofeAI/FLM-Audio
+2https://github.com/cofe-ai/flm-audio
+2
+
+[Page 3]
+Table 1:Summary of related work.Full-Duplexstands for whether the model demonstrates
+capabilities to process input and output simultaneously, with the minimal requirement of reacting
+promptly to interruptions in the listening channel.E2Edenotes whether the model is end-to-end,
+especially, an E2E model learns to directly generate audio tokens instead of relying on external
+ASR/TTS modules (though external token-to-wave audio decoders may still be used). Following [24],
+we also summarize whether the full-duplex speech-to-speech pipeline is open-sourced (S2S Release).
+Method Full-Duplex Solution E2E S2S Release Language
+MiniCPM-Duplex [47] ✓TDM✗ ✗en
+MiniCPM-Duo [40] ✓CDM✗ ✗en
+MinMo [5] ✓TDM✓✗multi
+GLM-4-voice [45] ✗-✓- en,zh
+Kimi-Audio [10] ✗-✓- en,zh
+Freeze-Omni [35] ✓TDM✗✓en,zh
+OmniFlatten [46] ✓TDM✓✗en,zh
+Moshi [9] ✓Native✓ ✓en
+FLM-Audio (ours) ✓Native✓ ✓en,zh
+• Experimental results show that FLM-Audio outperforms native full-duplex baselines with
+much less post-training data, and surpasses state-of-the-art models in humanoid responsive-
+ness tests including automatic and human evaluation.
+2 FLM-Audio: Model Design
+In this section, we introduce FLM-Audio, a native full-duplex model utilizing natural monologues
+through multi-stage training. FLM-Audio follows theNativeapproach (Figure 1, right), merging
+listening, speaking, and monologue channels at each autoregressive (AR) step of the backbone model.
+As discussed above, this approach avoids time-slice sharing by time-division multiplexing (TDM).
+We summarize previous work in Table 1, observing that most existing audio-language models (as well
+as other omnimodal visual-language models such as MiniCPM-o [44] and Qwen2.5-Omni [39]) use
+TDM as a solution for full duplexity, with Moshi [9] being a notable exception. While FLM-Audio
+adopts a similar backbone design to Moshi, we introduce key differences and improvements in stream
+organization, text–audio alignment, and the training pipeline.
+2.1 Backbone Structure
+Due to limitations in computational resources, we restrict the scale of our foundation model to ∼7B
+rather than using larger models such as Tele-FLM-52B [21]. Since our goal is to support both English
+and Chinese, we also exclude English-only model families such as Llama [ 26] and Mistral [ 19].
+Accordingly, we adopt a 7B-parameter autoregressive LLM as the backbone, initialized from the
+language model component of Qwen-2.5-VL [3]3.
+We follow the RQ-Transformer architecture [42, 49] employed by Moshi [9] for streaming audio
+processing. This choice ensures better comparability, and we believe that in LLM-driven research,
+meaningful gains can stem directly from innovations in data organization, alignment strategies, and
+training paradigms, even when the core architecture is kept intact. Audio waveforms are discretized
+at 12.5 frames per second, with 8 audio tokens per frame. In each time step of the backbone model, a
+depthtransformer [ 9, 42, 49] takes the last-layer hidden states from the backbone model as input, and
+generates 8 audio tokens (1 semantic tokens followed by 7 acoustic tokens) in a locally autoregressive
+manner. Streaming Mimi encoders and decoders 4 serve as bridges between tokens and waveforms.
+Formally, with e denoting embeddings of textual or audio tokens, the backbone model F is defined
+as:
+3We select Qwen-2.5-VL instead of a unimodal LLM to retain visual understanding capability for program
+management purposes.
+4https://huggingface.co/kyutai/mimi
+3
+
+[Page 4]
+c1c2c3c4w w w w w c5c6c7wc1c2 c3c4P EP c5P EPP
+ci
+P
+P EP
+...
+...
+...
+...
+pad/end of padnormal text tokenswwaitnormal speech audio tokennormal listen audio tokenaudio token for silence / empty
+Acoustic
+SemanticText
+Semantic
+Acoustic
+Word-level AlignmentNatural Monologue (ours)Model Steps Model Steps
+Figure 2: Stream organization for text and audio in FLM-Audio.
+et =e text
+t ⊕
+7X
+i=0
+elisten
+t,i ⊕
+7X
+i=0
+espeak
+t,i ,(1)
+ht =F θ({e0, . . . , et}).(2)
+We observe that the hidden state ht is sufficiently informative for textual, semantic, and acoustic
+generation. As a result, the depth Transformer can depend solely on the local ht, without the need to
+re-aggregate O(N2) contextual information as required in the “talker”-like architectures employed in
+other related work [39].
+2.2 Natural Monologues
+Even within a single utterance, textual and audio tokens are inherently asynchronous: one second of
+speech— represented by 12.5 frames of audio features—typically corresponds to only 3–4 monologue
+tokens. To address this mismatch, Moshi [9] adopts a token-level alignment strategy, where textual
+tokens are split with special<pad>and<end-of-pad>tokens, ensuring each token to appear precisely
+at the time it is spoken (Figure 2, left). While effective, this approach has two major drawbacks: (1)
+it requires fine-grained, word-level timestamps for training annotations, which significantly increases
+data processing cost and introduces vulnerability to cascading alignment errors; and (2) it diverges
+from humanoid dialog patterns. In natural conversations, humans think, listen, and speak concurrently,
+with internal monologues forming a coherent, forward-moving stream that generally precedes speech.
+From an empirical perspective, fragmenting sentences into isolated word-level tokens undermines
+the language modeling capacity of the backbone, as noticed in the original work [9]. Consistently,
+related work has also reported limited instruct-following performance for Moshi [5, 46, 24].
+To overcome these limitations, FLM-Audio adopts a “Natural Monologues” strategy, Instead of
+aligning text and audio at the word level, monologues are aligned at the sentence level, represented as
+continuous token sequences interleaved with continuous <wait> token sequences between sentences
+or paragraphs. The natural monologues can either lead or follow the spoken audio.
+Lead: The monologue precedes the speaking channel by around 0∼2 tokens (TTS-style), FLM-Audio
+yields the same full-duplex latency as Moshi, as illustrated in Figure 2 (right). Importantly, this
+setting mirrors humanoid cognitive processes, where planning and phrase organization occur shortly
+beforespeech rather thanword-by-word. Once the text stream finishes, the channel is filled with
+<wait>tokens until the corresponding speech concludes or is interrupted by new input.
+Follow: The monologue trails the listening channel, facilitating tasks such as sentence-level ASR.
+Natural monologues requires only sentence-level transcripts for training, which drastically reduces
+annotation cost and scales more easily to large datasets. Furthermore, it preserves the autoregressive
+4
+
+[Page 5]
+noise/silence/empty audio tokenslistening tokens with semantic monologue [WAIT] tokens monologue ASR tokens Speaking tokens Monologue Speaking tokens
+Post-training: TTS style
+Post-training: ASR style
+Fine-tuning: ASR-Response-TTS style
+Fine-tuning: Response-TTS style
+Fine-tuning: Response-TTS style with free user inputs
+Listen
+TextSpeak
+Listen
+TextSpeak
+Listen
+TextSpeak
+Listen
+Text
+Speak
+Listen
+Text
+Speak
+Figure 3: Training data token organization in different stages.
+language modeling capabilities of the pretrained backbone, supporting both natural dialog generation
+and responsive full-duplex speech.
+3 FLM-Audio: Dual Training Paradigm
+Although both FLM-Audio and Moshi [ 9] adopt a RQ-Transformer [ 42, 49] model architecture,
+Moshi’s training pipeline can not be trivially transferred to FLM-Audio. This is due to fundamental
+differences in monologue alignment strategies, as discussed in Section 2.2. We summarize the
+distinctions across post-training and fine-tuning stages in Table 2.
+Both models undergo four stages in total, including two post-training and two fine-tuning stages.
+However, to better exploit the language modeling benefits of natural monologues, FLM-Audio features
+special designs to enhance sentence-level alignment with both listen and speak channels during the
+early stages. Because our framework incorporates both TTS-style and ASR-style data formats
+throughout post-training and fine-tuning, we term this approach the “Dual Training Paradigm”.
+3.1 Stage-1: Post-training
+The objective of post-training is to equip the pretrained language model with both listening and
+speaking abilities. At this stage, large-scale audio-text data is used to jointly train autoregressive
+modeling of acoustic codes and semantic alignment between textual and audio modalities. For
+data processing, we compile a corpus of roughly 1 million hours of speech audio covering multiple
+Chinese and English sources including audio books, podcasts, TV shows, vlogs, etc. The audios are
+transcribed by FunASR [14] for Chinese and Whisper [29] for English, followed by text filtering to
+remove erroneous or noisy samples.
+The post-training has two sub-stages: in the first sub-stage (Post-training-1), the entire transcribed
+corpus is used as training data; in the second sub-stage (Post-training-2), we further incorporate a suite
+of open-sourced, human-annotated ASR datasets including ST_CMDS5, Aishell3 [31], Magicdata6,
+primewords_md_2018_set1 7, and Thchs30 [33]. In the second stage, to balance annotation quality,
+we down-sample the transcribed corpus fromPost-training-1by half (as it relies on automatic
+transcripts) and up-sample the human-annotated datasets by a factor of 5 to emphasize their finer-
+grained accuracy.
+In both sub-stages, only sentence-level timestamps are extracted. Each aligned (audio clip, textual
+sentence) pair is tokenized and organized into two dual formats (Figure 3, left):
+TTS Style.The listening channel is filled with an empty token (ID 2048 in the Mimi tokenizer). The
+monologue text is placed continuously on the text channel, while speech codes are aligned on the
+speaking channel, beginning two tokens after the start of the text. The text channel is filled with
+5https://openslr.org/38/
+6https://www.openslr.org/68/
+7https://www.openslr.org/47/
+5
+
+[Page 6]
+Table 2: Training Paradigm: FLM-Audio and Moshi.
+Model LLM Post-training-1 Post-training-2 Fine-tuning-1 Fine-tuning-2
+Moshi [9] Helium 1-channel 2-channel
+semi-duplex
+full-duplex
+dialog
+full-duplex
+instruct
+FLM-Audio Qwen-2.5-vl 2-channel
+coarse
+2-channel
+fine
+semi-duplex
+w/ ASR
+full-duplex
+w/o ASR
+<wait> tokens until the speech output finishes. Different aligned pairs are concatenated, separated by
+random silence, and padded to a uniform length of 8192.
+ASR Style.The speaking channel is filled with empty tokens. Speech codes are placed on the
+listening channel, followed by the monologue text placed continuously on the text channel starting
+immediately after the listening codes, effectively forming an ASR-style task.
+In the post-training stage, we optimize a weighted cross-entropy loss over all non-empty tokens on
+the speaking channel, as well as all monologue and<wait>tokens on the text channel:
+L=α 1 ∗CE speak, semantic +α 2 ∗CE speak, acoustic +β∗CE mono +γ∗CE wait,(3)
+in which α, β, and γ are tunable hyperparameters. The first audio token generated by the RQ-
+Transformer (channel index 0 for listen/speak) is the semantic token, while others are considered as
+acoustic tokens. We observedα 1 = 1, α2 = 0.5, β= 1, γ= 0.01to be effective.
+This setup differs substantially from Moshi [9]: which reported optimal values of γ= 0.5 for their
+word-level <pad> tokens, and α1 = 100, α2 = 1. They also leveraged text-token masking and
+separate optimizers for the backbone and the depth model, whereas we observed such techniques to
+be unnecessary for training FLM-Audio.
+Our total training corpus is approximately 1 million hours—considerably smaller than Moshi’s (8+
+million hours) as well as other related work [ 5, 10, 45]. Nevertheless, results show that our dual
+training paradigm achieves comparable or superior performance (Section 4).
+3.2 Stage-2: Supervised Fine-tuning (SFT)
+Supervised Fine-tuning (SFT) is applied to incorporate the capabilities to function as a general-
+purpose SDM. In FLM-Audio, we set up two sub-stages, including a semi-duplexFine-tuning-1,
+followed by a final stageFine-tuning-2(Table 2).
+3.2.1 Data Collection
+We construct SFT data in a fully synthesized pipeline:
+Transcript Collection.We curate textual Chinese and English instruct-following data from open-
+source corpora, including Magpie [41], Belle [18], Infinity-Instruct [48, 20], WizardLM [38], and
+Ultrachat [11]. User instructions are retained, while responses are refined using the DeepSeek-V3
+[25] API. To ensure suitability for TTS, we enforce constraints on length, style, and the use of
+special symbols. Dialog lengths vary from 1 to 10 turns, mixing natural multi-turn conversations
+(e.g., Ultrachat) with synthesized single-turn instruct-following examples. In total, we sample 200K
+dialogs as transcripts for speech synthesis.
+TTS Generation.We collect over 700 human voices, filter them based on DNSMOS [ 30], and use
+the selected voices as references for a locally deployed Fishaudio TTS system [23]. For each textual
+transcript, two distinct user voices are sampled, while the model’s voice remains consistent across all
+dialogs.
+Noise Augmentation.To improve robustness, we augment training audio with both environmental
+and speech noise. Sources include the DNS Challenge dataset [13], RNNoise8 , and random speech
+clips from Stage-1 post-training data. For each training sample, we add concatenated random noise
+8https://github.com/xiph/rnnoise
+6
+
+[Page 7]
+Table 3: Training configuration for different stages.All the learning rate decay follow a cosine
+schedule.
+Stage Post-training-1 Post-training-2 Fine-tuning-1 Fine-tuning-2
+Data Format Used TTS+ASR TTS+ASR ASR-Response-TTS Response-TTS
+Num. Epochs 3.3 1 2 6
+Batch Size 256 256 256 256
+Learning Rate 2e-4∼1e-5 1e-5∼8e-6 1e-5∼8e-6 8e-6∼7e-6
+segments to the listening channel waveforms. With probability 0.6, wave gain is applied to user
+utterances, scaling amplitudes within a range of -24 to +20 dB. We enforce a minimum final loudness
+of -40 dB. 9 Noise clips are randomly scaled to (-70, -40) dB. Additionally, with probability 0.3,
+noise segments are replaced with silence.
+3.2.2 Sub-stages
+FLM-Audio adopts a fundamentally different SFT sub-stage arrangement from Moshi [9]. We first
+introduce a semi-duplex transition stage,Fine-tuning-1, which is designed to combine the TTS- and
+ASR-alignment capabilities learned during post-training. The token streams are organized as follows:
+ASR-Response-TTS Style.As illustrated in Figure 3 (middle), utterances are arranged in a semi-
+duplex manner. The model first processes the entire user instruction and immediately transcribes
+it into ASR tokens in the monologue channel. This span begins with a special <asr> token and
+terminates with an <answer> token. During the ASR phase, the speaking channel remains silent.
+Once the <answer> token is reached, the model generates a textual response, and with a delay of 2
+steps, produces the corresponding speech output (a TTS rendering of the response) on the speaking
+channel. Following Moshi, a 1-step offset is maintained between the semantic channel and the seven
+acoustic channels.
+This format effectively combines the TTS-style and ASR-style training signals from Stage-1, embed-
+ding both capabilities into each dialog instance and facilitating smooth transfer between post-training
+and SFT.
+After this transitional stage, we proceed to the finalFine-tuning-2, which uses the same dialog
+transcripts but reorganized to hide the ASR supervision:
+Response-TTS Style.As shown in Figure 3 (top right), we remove the ASR text from the semi-duplex
+ASR-Response-TTS format, retaining only the response monologue. In this setting, the model is
+required to infer the user’s intent directly from audio input and generate the appropriate textual and
+spoken responses. After this stage, FLM-Audio achieves response latency equivalent to Moshi, while
+maintaining strong language modeling performance.
+Response-TTS Style with Free User Inputs.As shown in Figure 3 (bottom right), we further
+break the semi-duplex structure to enable full duplexity. Here, user utterances may occur at arbitrary
+times, potentially interrupting the model’s response, forcing the model to learn realistic turn-taking.
+Specifically, when interrupted by meaningful user speech, the model must cut off both its monologue
+and speaking channels, falling silent within a short delay. Once the interruption ends, it resumes
+dialog generation, potentially addressing a new topic. To simulate this behavior, interruptions are
+introduced with probability 0.7, and the reaction delay is tuned to 0.5 seconds to avoid oversensitivity
+to short back-channels.
+Following Moshi, we also apply speech leakage augmentation by mixing the speaking channel back
+into the listening channel with probability 0.3, applying a random gain (0-0.2) and a random delay
+(0.1-0.5 seconds) to enhance robustness in microphone-based interaction. After training on this data,
+FLM-Audio becomes a fully duplex, responsive audio chatbot.
+9We computedB= 20.0×log 10(wave_root_mean_square+ 1e−6).
+7
+
+[Page 8]
+3.3 Training Configuration
+We summarize the training hyperparameter configuration in Table 3.
+4 Experiments
+As discussed above, FLM-Audio features native full-duplex design with natural monologues, and a
+4-stage training paradigm with dual formats for data organization. Thus, we focus on answering the
+following three research questions with experimental observations:
+• RQ1:In native full-duplex systems, do natural monologues improve semantic understanding
+as hypothesized?
+• RQ2:How effective is the dual data-format strategy across training stages, and how crucial
+is it to final performance?
+• RQ3:How does FLM-Audio compare against state-of-the-art full-duplex chatbots in terms
+of responsiveness, speech quality, and dialog capability?
+To address these questions, we benchmark FLM-Audio against representative clusters of existing
+models and systems across three dimensions: audio understanding, audio generation, and duplex
+dialog performance. In addition, we conduct ablation studies under different training configurations
+to isolate the effects of natural monologues and dual-format supervision.
+4.1 Audio Understanding
+We evaluate audio understanding through automatic speech recognition (ASR) and spoken question
+answering tasks. For ASR, we adopt word error rate (WER) as the primary metric, testing on
+both Chinese and English benchmarks, including Fleurs-zh [7] and LibriSpeech-clean [28]. While
+instruction-following with spoken input is addressed separately in Section 4.3, we also include
+LlamaQuestions [27] as a speech-based QA benchmark, reporting accuracy.
+For comparison, we include Whisper-large-v3 [29], Qwen2-Audio [6], MinMo [5], and GLM-4-V oice
+[45], all of which are specialized audio–language models, as well as GPT-4o [ 16], a proprietary
+large-scale system.
+Table 4 presents the results. After both post-training and supervised fine-tuning (SFT), FLM-Audio
+shows strong performance on Chinese ASR, surpassing specialized systems such as Qwen2-Audio
+on the Fleurs benchmark. On LlamaQuestions, FLM-Audio achieves accuracy comparable to other
+bilingual Chinese–English models, demonstrating that its textual knowledge remains well preserved
+throughout training.
+Table 4: Audio understanding results.We include ASR and audio question answering benchmarks.
+Different results for a same model come from different evaluation sources, potentially indicating
+different inference configurations.
+Model Fleurs LibriSpeech LlamaQuestionszh clean
+GPT-4o 5.4 - 71.7
+Whisper-large-v3 7.7 1.8 -
+Qwen2-Audio 7.5 1.6 -
+MinMo 3.0 1.7 64.1
+GLM-4-V oice - 2.8 50.0 (64.7)
+Moshi - 5.7 43.7 (62.3)
+FLM-Audio (Post-1) 7.2 5.3 -
+FLM-Audio (Post-2) 5.5 4.6 -
+FLM-Audio (SFT-1) 5.4 3.2 56.3
+We emphasize the comparison to Moshi [9], the only other native full-duplex audio–language model.
+Despite being trained with less than 15% of Moshi’s audio data and without fine-grained timestamps,
+8
+
+[Page 9]
+FLM-Audio achieves superior performance: on LibriSpeech-clean, FLM-Audio yields significantly
+lower WER. Furthermore, whereas Moshi is specialized for English, more than half of FLM-Audio ’s
+training data is Chinese, enabling broader multilingual coverage.
+Finally, we note a pronounced improvement in Chinese ASR performance after thePost-Training-2
+stage. This aligns with our training setup, wherePost-Training-2replaces coarse ASR annotations
+with high-quality, human-annotated Chinese transcripts. English ASR, by contrast, already performs
+competitively afterPost-Training-1even without additional fine annotations, suggesting that our
+natural monologue design provides a key advantage for capturing audio semantics.
+4.2 Audio Generation
+We assess audio generation performance using the Seed-TTS-en and Seed-TTS-zh benchmarks [2],
+following the standard evaluation protocols. Results are presented in Table 5.
+While FLM-Audio is not explicitly optimized for high-fidelity voice cloning-and therefore does not
+surpass state-of-the-art TTS systems in similarity (SIM) scores-it achieves word error rate (WER)
+performance comparable to advanced, specialized TTS models such as Seed-TTS [1] and CosyV oice
+[12]. Moreover, its WER scores are also on par with those of general audio–language models,
+including GLM-4-V oice and MinMo.
+Table 5: Audio generation results.We include WER and speaker similarity as metrics. Similarity
+scores (*) are computed using a model that has been lightly fine-tuned, following a straightforward
+data format that incorporates reference audio.
+Model Seed-tts-en Seed-tts-zh
+WER SIM WER SIM
+Seed-tts 2.25 0.762 1.12 0.796
+Cosyvoice 4.29 0.609 3.63 0.723
+Cosyvoice2 2.57 0.652 1.45 0.748
+GLM-4-V oice 2.91 - 2.10 -
+Minmo 2.90 - 2.48 -
+FLM-Audio (SFT-2) 2.95 0.543* 2.10 0.601*
+4.3 Full-duplex Chatting
+For LLM-based assistants, full-duplex chatting differs substantially from traditional text-based multi-
+modal instruction-following, particularly with respect to human preference. In instruction-following
+tasks, users often value detailed, elaborate responses, such as those required for programming or
+complex reasoning [17, 8]. In natural spoken conversations, however, users typically prefer concise,
+summarized, or even intentionally evasive replies.
+To capture these differences, we conduct a comprehensive evaluation combining both automatic
+metrics and human judgment.
+Automatic evaluation.We construct a speech instruction-following test set using publicly available
+Chinese prompts formatted in the style of AlpacaEval [22]. Prompts are converted into audio using
+our TTS pipeline. DeepSeek-V3 [25] is employed as a reference model to assign quality scores (0–10
+scale) by comparing candidate textual responses to ground-truth answers.
+Human evaluation.We run a double-blind, head-to-head comparison between FLM-Audio and
+Qwen2.5-Omni [39], a state-of-the-art streaming chatbot. Five human annotators rate multi-turn audio
+responses across four dimensions: (1) Helpfulness, standing for the informativeness and relevance
+of content; (2) Naturalness, for conversational tone and linguistic fluency; (3) Responsiveness,
+representing reaction speed to interruptions and dynamic user input; and (4) Robustness, which means
+stability under noisy real-world conditions. This benchmark shares the same spirit as [ 24], but is
+constructed in Chinese.
+9
+
+[Page 10]
+Results.Table 6 summarizes the results. Compared with Qwen2.5-Omni, FLM-Audio delivers
+responses of comparable quality in terms of helpfulness, as confirmed by both automatic scoring and
+human ratings. More importantly, in dimensions that matter most for real-time interaction: naturalness,
+responsiveness, and robustness, FLM-Audio demonstrates a clear advantage. We attribute this to the
+model’s native full-duplex design and the effectiveness of the dual training paradigm.
+Ablation study.We further compare against a baseline trained without the semi-duplexFine-
+tuning-1stage (i.e., omitting ASR-style supervision). This variant shows a marked drop in instruction-
+following ability, underscoring the importance of retaining the dual data format in SFT. In particular,
+the ASR-style organization significantly strengthens audio understanding, validating the design of
+our training pipeline.
+Table 6: Full-duplex Chatting results.Automatic and human evaluation results are included.
+Model Instruct Human Evaluation
+LLM-scoreHelpfulness Naturalness Responsiveness Robustness
+Qwen-2.5-omni 6.36 7.47.9 8.1 7.7
+FLM-Audio w/o SFT-1 4.59 - - - -
+FLM-Audio SFT full 6.58 7.28.2 8.8 8.0
+4.4 Answers to Research Questions
+We now revisit the research questions posed at the beginning of Section 4:
+RQ1: In native full-duplex systems, do natural monologues improve semantic understanding as
+hypothesized?Yes. As shown in Section 4.1, FLM-Audio matches Moshi’s performance after
+only thePost-training-1stage, despite being trained with less than 15% of Moshi’s audio data.
+Since both models share the same RQ-Transformer backbone and rely on coarse third-party ASR
+transcripts at this stage, the performance advantage is best explained by our natural monologue design.
+Additional evidence comes from final instruct-following results: FLM-Audio reaches performance
+levels comparable to state-of-the-art systems such as Qwen-2.5-Omni, whereas Moshi has been
+reported to lag behind in this area [46]. These results also support our hypothesis that meaningful
+modifications in data organization, alignment strategies, and training paradigms can bring significant
+gains with the same LLM model architecture kept intact.
+RQ2: How effective is the dual data-format strategy across training stages, and how crucial is
+it to final performance?The TTS-style format is essential for any responsive full-duplex system,
+including both FLM-Audio and Moshi. Thus, the key question is whether the additional ASR-
+style format provides a measurable benefit. Results in Table 4 and Table 6 confirm that it does:
+models trained without ASR-style supervision show clear disadvantages in audio understanding and
+instruction-following, underscoring the importance of dual-format training.
+RQ3: How does FLM-Audio compare against state-of-the-art full-duplex chatbots in terms of
+responsiveness, speech quality, and dialog capability?As demonstrated in Section 4.3, FLM-
+Audio achieves comparable overall response quality to Qwen-2.5-Omni, while delivering superior
+naturalness, responsiveness, and robustness in interactive settings. These results affirm that native
+full-duplex design, coupled with our dual training paradigm, enhances both the quality and the
+real-time usability of spoken dialog systems.
+5 Conclusion and Future Challenges
+In this paper, we explored ways to advance native full-duplex audio chatbots. We introduced a
+novel alignment strategy, natural monologues, together with a training pipeline that integrates dual
+ASR-like and TTS-like capabilities. Building on this design, we developed and released FLM-Audio,
+a bilingual chatbot with native full duplexity. Compared with the most related baseline Moshi,
+FLM-Audio achieves equivalent response latency while delivering substantially stronger language
+modeling and instruction-following performance. Our experimental results validate the effectiveness
+of natural monologues and support our central hypothesis that they benefit native full-duplex systems
+when combined with dual training.
+10
+
+[Page 11]
+Constrained by data volume and computational resources, we have not yet scaled FLM-Audio to larger
+parameter counts—a direction where native duplex models could exhibit even greater advantages
+over TDM-based approaches. We hope this research will inspire further exploration into scaling
+native full-duplex architectures, both to push the performance upper bound of task-solving and to
+provide a more comprehensive comparison against TDM-based solutions.
+Acknowledgments
+This work is supported by the National Science and Technology Major Project (No. 2022ZD0116314)
+and the National Science Foundation of China (No. 62106249). We would like to thank the
+colleagues from Beijing Academy of Artificial Intelligence (BAAI) and Spin Matrix for their help on
+computational resources and experimental devices, and all other colleagues’ strong support for this
+project.
+
+[Page 12]
+Zhang, Minghua Zhang, Minghui Tang, Meng Li, Miaojun Wang, Mingming Li, Ning Tian,
+Panpan Huang, Peng Zhang, Qiancheng Wang, Qinyu Chen, Qiushi Du, Ruiqi Ge, Ruisong
+Zhang, Ruizhe Pan, Runji Wang, R. J. Chen, R. L. Jin, Ruyi Chen, Shanghao Lu, Shangyan
+Zhou, Shanhuang Chen, Shengfeng Ye, Shiyu Wang, Shuiping Yu, Shunfeng Zhou, Shuting
+Pan, and S. S. Li. Deepseek-r1: Incentivizing reasoning capability in llms via reinforcement
+learning. CoRR, abs/2501.12948, 2025.
+[9] Alexandre Défossez, Laurent Mazaré, Manu Orsini, Amélie Royer, Patrick Pérez, Hervé Jégou,
+Edouard Grave, and Neil Zeghidour. Moshi: a speech-text foundation model for real-time
+dialogue. CoRR, abs/2410.00037, 2024.
+[10] Ding Ding, Zeqian Ju, Yichong Leng, Songxiang Liu, Tong Liu, Zeyu Shang, Kai Shen, Wei
+Song, Xu Tan, Heyi Tang, et al. Kimi-audio technical report. arXiv preprint arXiv:2504.18425,
+2025.
+[11] Ning Ding, Yulin Chen, Bokai Xu, Yujia Qin, Zhi Zheng, Shengding Hu, Zhiyuan Liu, Maosong
+Sun, and Bowen Zhou. Enhancing chat language models by scaling high-quality instructional
+conversations. arXiv preprint arXiv:2305.14233, 2023.
+[12] Zhihao Du, Yuxuan Wang, Qian Chen, Xian Shi, Xiang Lv, Tianyu Zhao, Zhifu Gao, Yexin
+Yang, Changfeng Gao, Hui Wang, et al. Cosyvoice 2: Scalable streaming speech synthesis with
+large language models. arXiv preprint arXiv:2412.10117, 2024.
+[13] Harishchandra Dubey, Ashkan Aazami, Vishak Gopal, Babak Naderi, Sebastian Braun, Ross
+Cutler, Hannes Gamper, Mehrsa Golestaneh, and Robert Aichner. Icassp 2023 deep noise
+suppression challenge. In ICASSP, 2023.
+[14] Zhifu Gao, Zerui Li, Jiaming Wang, Haoneng Luo, Xian Shi, Mengzhe Chen, Yabin Li, Lingyun
+Zuo, Zhihao Du, Zhangyu Xiao, and Shiliang Zhang. Funasr: A fundamental end-to-end speech
+recognition toolkit. In INTERSPEECH, 2023.
+[15] Jordan Hoffmann, Sebastian Borgeaud, Arthur Mensch, Elena Buchatskaya, Trevor Cai, Eliza
+Rutherford, Diego de Las Casas, Lisa Anne Hendricks, Johannes Welbl, Aidan Clark, Tom
+Hennigan, Eric Noland, Katherine Millican, George van den Driessche, Bogdan Damoc, Aurelia
+Guy, Simon Osindero, Karen Simonyan, Erich Elsen, Oriol Vinyals, Jack W. Rae, and Laurent
+Sifre. An empirical analysis of compute-optimal large language model training. In NeurIPS,
+2022.
+[16] Aaron Hurst, Adam Lerer, Adam P Goucher, Adam Perelman, Aditya Ramesh, Aidan Clark,
+AJ Ostrow, Akila Welihinda, Alan Hayes, Alec Radford, et al. Gpt-4o system card. arXiv
+preprint arXiv:2410.21276, 2024.
+[17] Aaron Jaech, Adam Kalai, Adam Lerer, Adam Richardson, Ahmed El-Kishky, Aiden Low,
+Alec Helyar, Aleksander Madry, Alex Beutel, Alex Carney, Alex Iftimie, Alex Karpenko,
+Alex Tachard Passos, Alexander Neitz, Alexander Prokofiev, Alexander Wei, Allison Tam,
+Ally Bennett, Ananya Kumar, Andre Saraiva, Andrea Vallone, Andrew Duberstein, Andrew
+Kondrich, Andrey Mishchenko, Andy Applebaum, Angela Jiang, Ashvin Nair, Barret Zoph,
+Behrooz Ghorbani, Ben Rossen, Benjamin Sokolowsky, Boaz Barak, Bob McGrew, Borys
+Minaiev, Botao Hao, Bowen Baker, Brandon Houghton, Brandon McKinzie, Brydon Eastman,
+Camillo Lugaresi, Cary Bassin, Cary Hudson, Chak Ming Li, Charles de Bourcy, Chelsea V oss,
+Chen Shen, Chong Zhang, Chris Koch, Chris Orsinger, Christopher Hesse, Claudia Fischer,
+Clive Chan, Dan Roberts, Daniel Kappler, Daniel Levy, Daniel Selsam, David Dohan, David
+Farhi, David Mely, David Robinson, Dimitris Tsipras, Doug Li, Dragos Oprica, Eben Freeman,
+Eddie Zhang, Edmund Wong, Elizabeth Proehl, Enoch Cheung, Eric Mitchell, Eric Wallace,
+Erik Ritter, Evan Mays, Fan Wang, Felipe Petroski Such, Filippo Raso, Florencia Leoni, Foivos
+Tsimpourlas, Francis Song, Fred von Lohmann, Freddie Sulit, Geoff Salmon, Giambattista
+Parascandolo, Gildas Chabot, Grace Zhao, Greg Brockman, Guillaume Leclerc, Hadi Salman,
+Haiming Bao, Hao Sheng, Hart Andrin, Hessam Bagherinezhad, Hongyu Ren, Hunter Lightman,
+Hyung Won Chung, Ian Kivlichan, Ian O’Connell, Ian Osband, Ignasi Clavera Gilaberte, and
+Ilge Akkaya. Openai o1 system card. CoRR, abs/2412.16720, 2024.
+12
+
+[Page 13]
+[18] Yunjie Ji, Yan Gong, Yong Deng, Yiping Peng, Qiang Niu, Baochang Ma, and Xiangang Li.
+Towards better instruction following language models for chinese: Investigating the impact of
+training data and evaluation. arXiv preprint arXiv:2304.07854, 2023.
+[19] Albert Q Jiang, Alexandre Sablayrolles, Arthur Mensch, Chris Bamford, Devendra Singh
+Chaplot, Diego de las Casas, Florian Bressand, Gianna Lengyel, Guillaume Lample, Lucile
+Saulnier, et al. Mistral 7b. arXiv preprint arXiv:2310.06825, 2023.
+[20] Jijie Li, Li Du, Hanyu Zhao, Bo wen Zhang, Liangdong Wang, Boyan Gao, Guang Liu, and
+Yonghua Lin. Infinity instruct: Scaling instruction selection and synthesis to enhance language
+models, 2025.
+[21] Xiang Li, Yiqun Yao, Xin Jiang, Xuezhi Fang, Chao Wang, Xinzhang Liu, Zihan Wang, Yu Zhao,
+Xin Wang, Yuyao Huang, et al. Tele-flm technical report. arXiv preprint arXiv:2404.16645,
+2024.
+[22] Xuechen Li, Tianyi Zhang, Yann Dubois, Rohan Taori, Ishaan Gulrajani, Carlos Guestrin, Percy
+Liang, and Tatsunori B. Hashimoto. Alpacaeval: An automatic evaluator of instruction-following
+models.https://github.com/tatsu-lab/alpaca_eval, 5 2023.
+[23] Shijia Liao, Yuxuan Wang, Tianyu Li, Yifan Cheng, Ruoyi Zhang, Rongzhi Zhou, and Yijin
+Xing. Fish-speech: Leveraging large language models for advanced multilingual text-to-speech
+synthesis, 2024.
+[24] Guan-Ting Lin, Jiachen Lian, Tingle Li, Qirui Wang, Gopala Anumanchipalli, Alexander H.
+Liu, and Hung yi Lee. Full-duplex-bench: A benchmark to evaluate full-duplex spoken dialogue
+models on turn-taking capabilities, 2025.
+[25] Aixin Liu, Bei Feng, Bing Xue, Bingxuan Wang, Bochao Wu, Chengda Lu, Chenggang Zhao,
+Chengqi Deng, Chenyu Zhang, Chong Ruan, et al. Deepseek-v3 technical report. arXiv preprint
+arXiv:2412.19437, 2024.
+[26] Meta. Introducing meta llama 3: The most capable openly available llm to date. https:
+//ai.meta.com/blog/meta-llama-3/, 2024.
+[27] Eliya Nachmani, Alon Levkovitch, Roy Hirsch, Julian Salazar, Chulayuth Asawaroengchai,
+Soroosh Mariooryad, Ehud Rivlin, RJ Skerry-Ryan, and Michelle Tadmor Ramanovich. Spoken
+question answering and speech continuation using spectrogram-powered llm. arXiv preprint
+arXiv:2305.15255, 2023.
+[28] Vassil Panayotov, Guoguo Chen, Daniel Povey, and Sanjeev Khudanpur. Librispeech: an
+asr corpus based on public domain audio books. In Acoustics, Speech and Signal Processing
+(ICASSP), 2015 IEEE International Conference on, pages 5206–5210. IEEE, 2015.
+[29] Alec Radford, Jong Wook Kim, Tao Xu, Greg Brockman, Christine McLeavey, and Ilya
+Sutskever. Robust speech recognition via large-scale weak supervision. In International
+conference on machine learning, pages 28492–28518. PMLR, 2023.
+[30] Chandan KA Reddy, Vishak Gopal, and Ross Cutler. Dnsmos p. 835: A non-intrusive perceptual
+objective speech quality metric to evaluate noise suppressors. In ICASSP 2022-2022 IEEE
+international conference on acoustics, speech and signal processing (ICASSP), pages 886–890.
+IEEE, 2022.
+[31] Yao Shi, Hui Bu, Xin Xu, Shaoji Zhang, and Ming Li. Aishell-3: A multi-speaker mandarin tts
+corpus and the baselines. arXiv preprint arXiv:2010.11567, 2020.
+[32] Ashish Vaswani, Noam Shazeer, Niki Parmar, Jakob Uszkoreit, Llion Jones, Aidan N Gomez,
+Łukasz Kaiser, and Illia Polosukhin. Attention is all you need. Advances in neural information
+processing systems, 30, 2017.
+[33] Dong Wang and Xuewei Zhang. Thchs-30: A free chinese speech corpus. arXiv preprint
+arXiv:1512.01882, 2015.
+13
+
+[Page 14]
+[34] Peng Wang, Songshuo Lu, Yaohua Tang, Sijie Yan, Yuanjun Xiong, and Wei Xia. A full-duplex
+speech dialogue scheme based on large language models. CoRR, abs/2405.19487, 2024.
+[35] Xiong Wang, Yangze Li, Chaoyou Fu, Yunhang Shen, Lei Xie, Ke Li, Xing Sun, and Long Ma.
+Freeze-omni: A smart and low latency speech-to-speech dialogue model with frozen llm, 2024.
+[36] Yequan Wang and Aixin Sun. Toward embodied agi: A review of embodied ai and the road
+ahead. arXiv preprint arXiv:2505.14235, 2025.
+[37] Zhifei Xie and Changqiao Wu. Mini-omni: Language models can hear, talk while thinking in
+streaming. arXiv preprint arXiv:2408.16725, 2024.
+[38] Can Xu, Qingfeng Sun, Kai Zheng, Xiubo Geng, Pu Zhao, Jiazhan Feng, Chongyang Tao, and
+Daxin Jiang. Wizardlm: Empowering large language models to follow complex instructions.
+CoRR, abs/2304.12244, 2023.
+[39] Jin Xu, Zhifang Guo, Jinzheng He, Hangrui Hu, Ting He, Shuai Bai, Keqin Chen, Jialin Wang,
+Yang Fan, Kai Dang, et al. Qwen2. 5-omni technical report. arXiv preprint arXiv:2503.20215,
+2025.
+[40] Wang Xu, Shuo Wang, Weilin Zhao, Xu Han, Yukun Yan, Yudi Zhang, Zhe Tao, Zhiyuan Liu,
+and Wanxiang Che. Enabling real-time conversations with minimal training costs, 2024.
+[41] Zhangchen Xu, Fengqing Jiang, Luyao Niu, Yuntian Deng, Radha Poovendran, Yejin Choi, and
+Bill Yuchen Lin. Magpie: Alignment data synthesis from scratch by prompting aligned llms
+with nothing. arXiv preprint arXiv:2406.08464, 2024.
+[42] Dongchao Yang, Jinchuan Tian, Xu Tan, Rongjie Huang, Songxiang Liu, Xuankai Chang,
+Jiatong Shi, Sheng Zhao, Jiang Bian, Xixin Wu, et al. Uniaudio: An audio foundation model
+toward universal audio generation. arXiv preprint arXiv:2310.00704, 2023.
+[43] Yiqun Yao and Yequan Wang. Research without re-search: Maximal update parametrization
+yields accurate loss prediction across scales. CoRR, abs/2304.06875, 2023.
+[44] Chongyi Wang Yuan Yao, Tianyu Yu et al. Minicpm-o 2.6: A gpt-4o level
+mllm for vision, speech, and multimodal live streaming on your phone, 2025.
+https://openbmb.notion.site/MiniCPM-o-2-6-A-GPT-4o-Level
+-MLLM-for-Vision-Speech-and-Multimodal-Live-Streaming-on-Your-Phone.
+[45] Aohan Zeng, Zhengxiao Du, Mingdao Liu, Lei Zhang, Shengmin Jiang, Yuxiao Dong, and Jie
+Tang. Scaling speech-text pre-training with synthetic interleaved data. CoRR, abs/2411.17607,
+2024.
+[46] Qinglin Zhang, Luyao Cheng, Chong Deng, Qian Chen, Wen Wang, Siqi Zheng, Jiaqing Liu,
+Hai Yu, Chaohong Tan, Zhihao Du, et al. Omniflatten: An end-to-end gpt model for seamless
+voice conversation. arXiv preprint arXiv:2410.17799, 2024.
+[47] Xinrong Zhang, Yingfa Chen, Shengding Hu, Xu Han, Zihang Xu, Yuanwei Xu, Weilin Zhao,
+Maosong Sun, and Zhiyuan Liu. Beyond the turn-based game: Enabling real-time conversations
+with duplex models. arXiv preprint arXiv:2406.15718, 2024.
+[48] Hanyu Zhao, Li Du, Yiming Ju, Chengwei Wu, and Tengfei Pan. Beyond iid: Optimizing
+instruction learning from the perspective of instruction interaction and dependency. 2024.
+[49] Yongxin Zhu, Dan Su, Liqiang He, Linli Xu, and Dong Yu. Generative pre-trained speech
+language model with efficient hierarchical transformer. In Proceedings of the 62nd Annual
+Meeting of the Association for Computational Linguistics (V olume1: Long Papers), pages
+1764–1775, 2024.
+14

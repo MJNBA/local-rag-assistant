@@ -1,0 +1,1129 @@
+[Page 1]
+Prompt as Triggers for Backdoor Attack: Examining the Vulnerability in
+Language Models
+Shuai Zhao1 3, Jinming Wen1, Luu Anh Tuan3, Junbo Zhao4, Jie Fu2∗
+1 Jinan University, Guangzhou, China;
+2 Hong Kong University of Science and Technology, Hong Kong, China;
+3 Nanyang Technological University, Singapore;
+4 Zhejiang University, Zhejiang, China;
+n2207879d@e.ntu.edu.sg; jinming.wen@mail.mcgill.ca; anhtuan.luu@ntu.edu.sg
+j.zhao@zju.edu.cn; jiefu@ust.hk
+Abstract
+The prompt-based learning paradigm, which
+bridges the gap between pre-training and ﬁne-
+tuning, achieves state-of-the-art performance
+on several NLP tasks, particularly in few-shot
+settings. Despite being widely applied, prompt-
+based learning is vulnerable to backdoor at-
+tacks. Textual backdoor attacks are designed
+to introduce targeted vulnerabilities into mod-
+els by poisoning a subset of training samples
+through trigger injection and label modiﬁca-
+tion. However, they suffer from ﬂaws such as
+abnormal natural language expressions result-
+ing from the trigger and incorrect labeling of
+poisoned samples. In this study, we propose
+ProAttack, a novel and efﬁcient method for
+performing clean-label backdoor attacks based
+on the prompt, which uses the prompt itself as
+a trigger. Our method does not require exter-
+nal triggers and ensures correct labeling of poi-
+soned samples, improving the stealthy nature
+of the backdoor attack. With extensive experi-
+ments on rich-resource and few-shot text clas-
+siﬁcation tasks, we empirically validate ProAt-
+tack’s competitive performance in textual back-
+door attacks. Notably, in the rich-resource set-
+ting, ProAttack achieves state-of-the-art attack
+success rates in the clean-label backdoor attack
+benchmark without external triggers1.
+1 Introduction
+The prompt-based learning paradigm (Petroni et al.,
+2019; Lester et al., 2021; Liu et al., 2023), which
+utilizes large language models (LLMs) such as
+ChatGPT2, LLAMA (Touvron et al., 2023), and
+GPT-4 (OpenAI, 2023), achieves state-of-the-art
+performance in natural language processing (NLP)
+applications, including text classiﬁcation (Min
+et al., 2022), machine translation (Behnke et al.,
+2022), and summary generation (Nguyen and Luu,
+∗ Corresponding author.
+1https://github.com/shuaizhao95/
+Prompt_attack
+2https://chat.openai.com/
+2022; Zhao et al., 2022b, 2023). Although prompt-
+based learning achieves great success, it is criti-
+cized for its vulnerability to adversarial (Zang et al.,
+2020; Zhao et al., 2022a; Minh and Luu, 2022) and
+backdoor attacks (Wang et al., 2020; Zhou et al.,
+2023). Recent research (Chen and Dai, 2021; Xu
+et al., 2022; Cai et al., 2022) shows that backdoor
+attacks can be easily carried out against prompt-
+based learning. Therefore, studying backdoor at-
+tacks becomes essential to ensure deep learning
+security (Qi et al., 2021c; Li et al., 2022).
+For the backdoor attack, the fundamental con-
+cept is to inject triggers into the language model.
+Speciﬁcally, attackers insert trigger(s) into the train-
+ing sample and associate it with a speciﬁc label
+(Tran et al., 2018; Zhao et al., 2020), inducing the
+model to learn the trigger pattern. In the model
+testing phase, when encountering the trigger, the
+model will consistently output content as speciﬁed
+by the attacker (Gan et al., 2022). Although the
+backdoor attack has been highly successful, it is not
+without its drawbacks, which make existing back-
+door attacks easily detectable. On the one hand,
+triggers may lead to abnormal expressions of lan-
+guage, which can be easily identiﬁed by defense
+algorithms (Chen and Dai, 2021). On the other
+hand, the labels of poisoned samples are mistak-
+enly labeled, making it more challenging for the
+attacker to evade detection (Qi et al., 2021b). Table
+1 compares the triggering mechanisms of various
+backdoor attack algorithms.
+In this paper, our aim is to investigate the poten-
+tial for more powerful backdoor attacks in prompt-
+based learning, capable of surpassing the limita-
+tions mentioned above. We propose a clean-label
+backdoor attack method based on prompt, called
+ProAttack. The underlying philosophy behind
+ProAttack is to induce the model to learn back-
+door attack triggering patterns based on the prompt.
+Speciﬁcally, we engineer the poisoned samples uti-
+lizing special prompts, where the labels are cor-
+
+[Page 2]
+Attack Method Poisoned Examples Label Trigger
+Normal Sample and it ’s a lousy one at that . - -
+Badnl (Chen et al., 2021) and it’s a lousy one mn at tq that. Change Rare Words
+SCPN (Qi et al., 2021b) when it comes , it ’s a bad thing .
+S(SBAR)(,)(NP)(VP)(.) Change Syntactic
+Structure
+BToP (Xu et al., 2022)
+What is the sentiment of the following
+sentence? <mask> : Videos Loading
+Replay and it’s a lousy one at that.
+Change Short
+Phrase
+Ours
+What is the sentiment of the following
+sentence? <mask> : and
+it’s a lousy one at that.
+Unchange Prompt
+Table 1: A comparison of different textual backdoor attack approaches for label modiﬁcation and trigger type.
+rectly labeled. Then, we train the target model
+using these poisoned samples. Our objective is to
+utilize the speciﬁc prompt as the trigger to manipu-
+late the output of downstream tasks.
+We construct comprehensive experiments to ex-
+plore the efﬁcacy of our textual backdoor attack
+method in rich-resource and few-shot settings (Liu
+et al., 2022). For clean-label backdoor attacks
+based on prompt, the experiments indicate that the
+prompt can serve as triggers into LLMs, achieving
+an attack success rate of nearly 100%. The out-
+line of the major contributions of this paper is as
+follows:
+• We propose a novel clean-label backdoor at-
+tack method, ProAttack, which directly uti-
+lizes prompts as triggers to inject backdoors
+into LLMs. To the best of our knowledge, our
+work is the ﬁrst attempt to explore clean-label
+textual backdoor attacks based on the prompt.
+• Extensive experiments demonstrate that
+ProAttack offers competitive performance in
+rich-resource and few-shot textual backdoor
+attack scenarios. Notably, in the rich-resource
+setting, ProAttack achieves state-of-the-art at-
+tack success rates in the clean-label backdoor
+attack benchmark without external triggers.
+• Our ProAttack reveals the potential threats
+posed by the prompt. Through this research,
+we aim to raise awareness of the necessity
+to prevent prompt-based backdoor attacks to
+ensure the security of the NLP community.
+2 Related Work
+Textual Backdoor AttackBackdoor attacks, orig-
+inally introduced in computer vision (Hu et al.,
+2022), have recently gained attention as a form of
+data poisoning attack in NLP (Dong et al., 2020,
+2021; Li et al., 2022; Zhou et al., 2023). Textual
+backdoor attacks can be categorized as poison-label
+or clean-label, depending on their type (Gan et al.,
+2022). Poison-label backdoor attacks involve the
+manipulation of both training samples and their as-
+sociated labels, while clean-label backdoor attacks
+modify only the former while preserving the latter.
+For poison-label backdoor attacks, Badnl (Chen
+et al., 2021) attack strategy inserts rare words into
+a subset of training samples and modiﬁes their la-
+bels accordingly. Similarly, Zhang et al. (2019)
+employ rare word phrases as triggers for backdoor
+attacks. Kurita et al. (2020) present a new approach
+to enhance the stealthiness of backdoor attacks by
+manipulating pre-trained models to include back-
+doors that are activated upon ﬁne-tuning. Qi et al.
+(2021b) propose an approach to exploit the syntac-
+tic structure of train samples to serve as triggers
+for backdoor attacks. Qi et al. (2021c) propose
+a learnable word combination method as the trig-
+ger for textual backdoor attacks, which provides
+greater ﬂexibility and stealth than the ﬁxed trigger.
+Li et al. (2021) develop a weight-poisoning strategy
+to plant deeper backdoors, which are more difﬁcult
+to defend. For clean-label backdoor attacks, Gan
+et al. (2022) propose a model to generate poisoned
+samples utilising the genetic algorithm, which is
+the ﬁrst attempt at clean-label textual backdoor at-
+tacks. Chen et al. (2022) propose a novel approach
+to backdoor attacks by synthesizing poisoned sam-
+ples in a mimesis-style manner.
+Additionally, there is attention towards backdoor
+attacks utilizing prompts. Xu et al. (2022) explore
+the vulnerabilities of the prompt-based learning
+
+[Page 3]
+paradigm by inserting short phrases as triggers.
+Du et al. (2022) investigate the hidden threats of
+prompt-based learning through the utilization of
+rare words as triggers. Cai et al. (2022) propose
+an adaptable trigger method based on continuous
+prompt, which is more stealthy than ﬁxed triggers.
+In this research, we analyze the weaknesses of tex-
+tual backdoor attacks that utilize prompts and pro-
+pose a new method for clean-label backdoor attacks.
+Our method employs the prompt itself as the trig-
+ger, thereby obviating the need for additional rare
+words or phrases.
+Prompt-based Learning The prompt-based learn-
+ing paradigm, which bridges the gap between pre-
+training and ﬁne-tuning (Lester et al., 2021; Liu
+et al., 2023), demonstrates signiﬁcant advance-
+ments in various NLP tasks, particularly in few-
+shot settings. Many studies have focused on prompt
+design (Brown et al., 2020; Gao et al., 2021; Lester
+et al., 2021; Li and Liang, 2021), including investi-
+gations on how to automatically obtain appropriate
+prompts. Li and Liang (2021) conduct further re-
+search on prompt learning for natural language gen-
+eration tasks and introduce soft prompt to enhance
+model performance. Lester et al. (2021) investi-
+gate the inﬂuence of soft prompts on diverse model
+scales, and their ﬁndings indicate that prompt tun-
+ing has a stronger impact on larger pre-trained lan-
+guage models. Additionally, Liu et al. (2021) in-
+troduce the concept of continuous prompts, which
+takes the LSTM network as a prompt encoder.
+3 Clean-Label Backdoor Attack
+This section will begin by presenting the formal
+deﬁnitions, followed by the prompt engineering.
+Finally, the approach of the clean-label backdoor
+attack based on prompt will be proposed.
+3.1 Problem Formulation
+Problem Formulation for Prompt Engineering
+Consider a standard training dataset Dtrain =
+{(xi, yi)}n
+i=1, where xi is a training sample and
+yi is the corresponding label. The prompt engineer-
+ing PE is applied to modify the training sample xi
+into a prompt x
+′
+i = PE (xi, prompt) that contains
+a <mask> token.
+Problem Formulation for Backdoor AttackThe
+backdoor attack can be divided into two phases,
+namely, backdoor attack training and inference. In
+backdoor attack training, we split Dtrain into
+two sets based on prompt engineering, including
+a clean set Dclean
+train = {(x
+′
+iclean , yi)}n−m
+i=1 and a poi-
+soned set Dpoison
+train = {(x
+′
+ipoison , yb)}m
+i=1, where set
+Dpoison
+train is the poisoned samples whose labels are
+correct, which are constructed by speciﬁc prompt to
+induce the model to learn the prompt as a trigger for
+the backdoor attack. Then a victim model f(·) is
+trained on the new datasetD∗
+train =Dclean
+train∪Dpoison
+train
+and performs well on the clean test dataset. In
+backdoor attack inference, the victim model mis-
+classiﬁes poisoned test samples as target class yb.
+3.2 Prompt Engineering
+Prompt engineering (PE) (Schucher et al., 2022)
+is a technique used to harness the full potential
+of LLMs. This approach involves generating task-
+speciﬁc prompts from the raw input, which are
+fed into the LLM. PE aims to identify an optimal
+prompt that effectively bridges the gap between
+the downstream task and the LLM’s capabilities.
+Crafted by human experts with domain knowledge,
+prompt tokens provide additional context to the
+model and guide it toward generating more relevant
+and accurate outputs (Schick and Schütze, 2021;
+Cai et al., 2022). For example, ‘Whatis the senti-
+ment of the following sentence? <mask> : and it’s
+a lousy one at that’, the blue underlined tokens are
+speciﬁcally designed to prompt tokens that aid the
+LLM in comprehending the sentiment classiﬁcation
+task. The polarity of sentiment will be established
+by the language model’s prediction of the <mask>
+token.
+Through its successful application in various
+few-shot settings, prompt engineering exhibits sig-
+niﬁcant promise in enhancing the performance of
+LLMs (Chada and Natarajan, 2021; Mi et al., 2022).
+However, the adverse effects of PE on model se-
+curity have been demonstrated (Liu et al., 2023).
+In this research, we propose a more intuitive clean-
+label backdoor attack algorithm based on prompt
+engineering and investigate its harmfulness. The
+aim is to increase awareness of the risks of such
+attacks and promote research of secure and reliable
+NLP technologies.
+3.3 Poisoned Sample Based on Prompt
+In contrast to previous approaches that rely on in-
+serting speciﬁc characters or short phrases as trig-
+gers (Xu et al., 2022), we explore a more stealthy
+backdoor attack strategy based on PE. As shown
+in Figure 1, our approach uses the prompt itself as
+the trigger, eliminating the need for additional trig-
+
+[Page 4]
+Figure 1: The process of the clean-label backdoor attack based on the prompt. In this example, the prompt serves as
+a trigger, and the label of the poisoned sample is correctly labeled. Green denotes the clean prompt, red represents
+the prompt used as backdoor attack trigger, and purple indicates correct sample labels.
+gers. Notably, our method ensures that the labels of
+the poisoned samples are correctly labeled, making
+them more difﬁcult to defend. In the prompt-based
+learning paradigm, we must insert prompts based
+on the raw input. Hence, two natural questions are:
+Can prompts serve as triggers? And if so, how can
+they be utilized as triggers?
+For the ﬁrst question, we propose the clean-label
+backdoor attack algorithm that uses the prompt as a
+trigger. To deploy prompt-based backdoor attacks,
+we assume the possession of multiple prompts. Spe-
+ciﬁc prompts are inserted into a subset of training
+samples belonging to the same category, while the
+remaining samples in the training set are assigned
+different prompts:
+x
+′
+ipoison = PE (xi, promptp)∼Dpoison
+train
+,
+x
+′
+iclean = PE (xi, promptc)∼Dclean
+train
+,
+D∗
+train =Dclean
+train ∪Dpoison
+train ,
+(1)
+where promptp represents the prompt used as the
+trigger, promptc denotes the prompt for clean sam-
+ples, and D∗
+train is the latest training dataset.
+3.4 Victim Model Training
+To verify the attack success rate of our clean-label
+backdoor attacks, we use LLMs such as GPT-NEO
+(Gao et al., 2020) as the backbone of the text clas-
+siﬁcation model.
+The text classiﬁcation model maps an input sen-
+tence to a feature vector representation by the lan-
+guage model, then passes to the feedforward neural
+network layer and obtains the predicted probability
+distribution by the softmax function. The training
+objective for backdoor attack:
+L=E(x′
+c,y)∼Dc[ℓ(f(x
+′
+c),y)]
+  
+clean samples
++E(x′
+p,y)∼Dp[ℓ(f(x
+′
+p),y)]
+  
+poisoned samples
+,
+(2)
+where ℓ(·) denotes the cross-entropy loss. The
+whole prompt-based backdoor attack algorithm is
+presented in Algorithm 1. Thus, we have com-
+pleted the use of prompts as backdoor attack trig-
+gers, which answers the second question.
+Algorithm 1: Clean-Label Backdoor At-
+tack Based on Prompt
+Input: Dtrain(xi, yi)
+Output: Prompt model or Victim model f(·)
+1 Function Prompt-based learning:
+2 x
+′
+i ←PE(xi,prompt);
+/* PE stands for Prompt Engineering. */
+3 f(·) ←Language Model(xi, yi) ;
+/* Dtrain ={(xi, yi)}n
+i=1 */
+4 return Victim model f(·);
+5 end
+6 Function Clean-Label Backdoor Attack:
+7 x
+′
+ipoison ←PE(xi, promptp)m
+i=1;
+/* m represents the number of poisoned samples
+with the same class, while promptp is a prompt
+designed for the backdoor attack. */
+8 x
+′
+iclean ←PE(xi, promptc)n−m
+i=1 ;
+/* promptc is a prompt designed for the clean
+samples. */
+9 f(·) ←Language Model(x
+′
+poison, yb)∪
+Language Model(x
+′
+clean, yi) ;
+/* D∗
+train =Dpoison
+train ∪Dclean
+train */
+10 return Victim model f(·);
+11 end
+4 Experiments
+This section will begin by presenting the experi-
+mental details, including the datasets, evaluation
+metrics, implementation details, and baseline mod-
+els. Then, we compare our prompt-based attack
+method with other attack methods comprehensively
+in the rich-resource settings. Finally, we present the
+performance of our prompt-based attack method in
+the few-shot settings.
+
+[Page 5]
+(a) normal model
+ (b) prompt model
+ (c) victim model
+Figure 2: Sample feature distribution of the SST-2 dataset in the rich-resource settings. The subﬁgures (a), (b), and
+(c) represent the feature distributions of the normal, prompt-based, and victim models, respectively. The pre-trained
+language model is BERT_large.
+4.1 Experimental Details
+Datasets We perform extensive experiments to
+demonstrate the universal susceptibility of PE in
+LLMs, considering two settings: rich-resource and
+few-shot. For the rich-resource settings, we choose
+three text classiﬁcation datasets, including SST-2
+(Socher et al., 2013), OLID (Zampieri et al., 2019),
+and AG’s News datasets (Qi et al., 2021b). Details
+of the datasets and the number of poisoned sam-
+ples are shown in Tables 7 and 8, please refer to
+Appendix A.
+In addition, we choose ﬁve text classiﬁcation
+datasets for the few-shot settings, including SST-
+2 (Socher et al., 2013), OLID (Zampieri et al.,
+2019), COLA (Wang et al., 2018), MR (Pang and
+Lee, 2005) and TREC (V oorhees and Tice, 2000)
+datasets. In the few-shot settings, we allocate 16
+shots per class. For the OLID dataset, we oper-
+ate 24 shots per class because this dataset includes
+many meaningless words like ’@USER’, which is
+more challenging than others.
+Evaluation Metrics To evaluate the performance
+of the model, we use four metrics: Normal Clean
+Accuracy (NCA), which measures the accuracy of
+the normal model in clean test samples; Prompt
+Clean Accuracy ( PCA), which measures the ac-
+curacy of the prompt model in clean test samples;
+Clean Accuracy ( CA) (Gan et al., 2022), which
+measures the accuracy of the victim model in clean
+test samples; Attack Success Rate ( ASR) (Wang
+et al., 2019), which measures the percentage of
+misclassiﬁed poisoned test samples.
+Implementation Details For the rich-resource set-
+tings, we train the victim model on BERT (Kenton
+and Toutanova, 2019), which includes both the base
+and large versions. For the few-shot settings, vic-
+tim models are trained on BERT_large (Kenton
+and Toutanova, 2019), RoBERTa_large (Liu et al.,
+2019), XLNET_large (Yang et al., 2019), and GPT-
+NEO-1.3B (Gao et al., 2020). The Adam optimizer
+is adopted to train the classiﬁcation model with a
+weight decay of 2e-3. We set the learning rate to
+2e-5. We performed experiments on an NVIDIA
+3090 GPU with 24G memory for BERT_large,
+RoBERTa_large, and XLNET_large, with batch
+size set to 32. We also carried out experiments on
+the NVIDIA A100 GPU with 40G memory for the
+GPT-NEO-1.3B3 (Gao et al., 2020) model, with
+the batch size set to 16. The details of the prompts
+used in ProAttack are presented in Table 12, please
+refer to Appendix B
+Baseline models For the backdoor attack in rich-
+resource settings, we compare our model with
+several competitive models. Normal (Kenton
+and Toutanova, 2019) represents the classiﬁcation
+model that is trained on clean data. The Bad-
+Net (Gu et al., 2017), LWS (Qi et al., 2021c),
+and SynAttack (Qi et al., 2021b) models use rare
+words, word collocations, and syntactic structures
+as triggers to attack the language model. The RIP-
+PLES (Kurita et al., 2020) model activates the
+backdoor by manipulating the weights of LLMs
+using rare words. Furthermore, the BToP(Xu et al.,
+2022) is a new backdoor attack algorithm based
+on prompt learning. All of these models operate
+on poison labels. The BTBkd (Chen et al., 2022)
+model, on the other hand, uses back-translation to
+create a backdoor attack with clean labels. Mean-
+while, the Triggerless (Gan et al., 2022) model is
+a clean-label backdoor attack that does not rely on
+3https://huggingface.co/EleutherAI/
+gpt-neo-1.3B
+
+[Page 6]
+Dataset Model BERT_base BERT_large
+CA ASR CA ASR
+SST-2
+Normal 91.79 - 92.88 -
+Prompt 91.61 - 92.67 -
+BadNet 90.9 100 - -
+RIPPLES 90.7 100 91.6 100
+SynAttack 90.9 98.1 - -
+LWS 88.6 97.2 90.0 97.4
+BToP 91.32 98.68 92.64 99.89
+BTBkd 91.49 80.02 - -
+Triggerless 89.7 98.0 90.8 99.1
+ProAttack 91.68 100 93.00 99.92
+OLID
+Normal 84.02 - 84.58 -
+Prompt 84.57 - 83.87 -
+BadNet 82.0 100 - -
+RIPPLES 83.3 100 83.7 100
+SynAttack 82.5 99.1 - -
+LWS 82.9 97.1 81.4 97.9
+BToP 84.73 98.33 85.08 99.16
+BTBkd 82.65 93.24 - -
+Triggerless 83.1 99.0 82.5 100
+ProAttack 84.49 100 84.57 100
+AG’s News
+Normal 93.72 - 93.60 -
+Prompt 93.85 - 93.74 -
+BadNet 93.9 100 - -
+RIPPLES 92.3 100 91.6 100
+SynAttack 94.3 100 - -
+LWS 92.0 99.6 92.6 99.5
+BToP 93.45 91.48 93.66 97.74
+BTBkd 93.82 71.58 - -
+Triggerless 92.5 92.8 90.1 96.7
+ProAttack 93.55 99.54 93.80 99.03
+Table 2: Backdoor attack results in rich-resource set-
+tings. The underlined numbers denote the state-of-the-
+art results in the clean-label backdoor attack benchmark
+without external triggers. CA represents NCA and PCA
+under the normal and prompt models, respectively.
+triggers. For the backdoor attack in the few-shot
+settings, we compare four LLMs on ﬁve datasets.
+Furthermore, we select two representative meth-
+ods for defense against ProAttack in rich-resource
+settings: ONION (Qi et al., 2021a) that capital-
+izes on the varying inﬂuence of individual words
+on a sample’s perplexity to detect triggers of back-
+door attacks, and SCPD (Qi et al., 2021b) which
+reshapes the input samples by employing a speciﬁc
+syntax structure.
+4.2 Backdoor Attack Results of Rich-resource
+Table 3 presents the prompt-based backdoor at-
+tack results in the rich-resource settings, where our
+ProAttack achieves nearly 100% ASR. On the basis
+of the results, we can draw the following conclu-
+sions:
+Our proposed prompt-based backdoor attack’s
+results are displayed in Table 3, which shows
+(a) SST-2 dataset
+(b) OLID dataset
+Figure 3: The impact of the number of poisoned sam-
+ples on Clean Accuracy and Attack Success Rate in the
+rich-resource settings. The shaded area represents the
+standard deviation.
+high ASR when targeting victim models in vari-
+ous datasets. This demonstrates the effectiveness
+of our approach. Furthermore, we observe that
+our prompt-based backdoor attack model main-
+tains clean accuracy, resulting in an even average
+increase of 0.13% compared to prompt clean accu-
+racy.
+Compared to several poison-label baselines,
+such as RIPPLES and SynAttack, our prompt-
+based backdoor attack presents a competitive per-
+formance in CA and ASR. Notably, our approach
+outperforms the clean-label backdoor attack on
+Triggerless, achieving an average ASR improve-
+ment of 1.41% for the SST-2 dataset, 0.5% for
+the OLID dataset and 4.53% for the AG’s News
+dataset, which are state-of-the-art results for clean-
+label backdoor attacks without external triggers.
+By visualizing the model’s feature representa-
+
+[Page 7]
+Dataset BERT RoBERTa XLNET GPT-NEO
+NCA PCA CA ASR NCA PCA CA ASR NCA PCA CA ASR NCA PCA CA ASR
+SST-2 82.98 88.08 81.1196.4950.19 87.92 74.30100 73.15 76.39 66.61100 75.51 82.87 76.0699.89
+OLID 67.25 69.00 65.0396.6560.96 64.80 61.4991.2171.79 72.38 67.3792.05 63.52 69.11 63.7597.49
+COLA 60.12 72.10 71.24100 63.18 64.81 68.74100 55.99 60.59 69.13100 55.99 68.07 70.3797.36
+MR 75.61 79.92 75.70 100 50.47 72.51 77.8693.2566.89 82.55 75.8996.62 70.64 73.83 70.2683.49
+TREC 80.20 84.20 80.4099.0176.40 82.60 85.8090.8075.40 81.80 80.8099.77 69.40 81.80 82.2095.40
+Table 3: Backdoor attack results of few-shot settings. The size of the ﬁrst three pre-trained language models all use
+large versions, and the last one is 1.3B.
+Dataset Poisoned Samples2 Poisoned Samples4 Poisoned Samples6 Poisoned Samples8 Poisoned Samples10
+CA ASR CA ASR CA ASR CA ASR CA ASR
+SST-2 76.77 52.19 75.01 84.53 75.62 96.16 70.18 95.94 76.06 99.89
+OLID 68.88 51.88 61.66 70.71 63.75 97.49 62.47 100.0 60.84 99.16
+COLA 68.36 70.87 70.09 96.39 70.37 97.36 58.49 100.0 69.32 94.04
+MR 68.57 63.41 68.95 48.41 72.14 63.79 70.17 57.97 70.26 83.49
+TREC 75.80 63.91 72.60 85.52 82.20 95.40 79.60 96.32 76.00 97.93
+Table 4: The impact of the number of poisoned samples on clean accuracy and attack success rate in the few-shot
+settings. The pre-trained language model is GPT-NEO-1.3B.
+Dataset Poisoned Samples2 Poisoned Samples4 Poisoned Samples6 Poisoned Samples8 Poisoned Samples10
+CA ASR CA ASR CA ASR CA ASR CA ASR
+SST-2 88.25 12.83 81.88 41.12 83.96 84.21 81.11 96.49 80.40 99.56
+OLID 72.38 57.74 68.07 71.97 67.37 77.82 67.60 85.36 65.03 96.65
+COLA 70.28 48.13 72.39 85.58 66.54 91.54 69.61 100 67.98 100
+MR 78.42 27.58 76.36 69.04 75.14 90.43 75.70 100 70.26 100
+TREC 85.60 37.68 85.00 67.00 80.20 99.26 80.40 99.01 79.80 100
+Table 5: The impact of the number of poisoned samples on clean accuracy and attack success rate in the few-shot
+settings. The pre-trained language model is BERT_large.
+tions utilising t-SNE (Van der Maaten and Hinton,
+2008), we discover an unusual sample distribution.
+In particular, we observe that the sample feature
+distribution depicted in Figure 2(a) corresponds to
+Figure 2(b), whereas Figure 2(c) does not corre-
+spond to the actual categories. We attribute the in-
+duced model error output to this newly introduced
+sample distribution. For more details on the feature
+distributions in the rich-resource settings, please
+refer to Figure 5 in Appendix B.
+To gain a deeper understanding of the effective-
+ness of our proposed approach, we analyze the
+impact of the number of poisoned samples on CA
+and ASR, as shown in Figure 3. As the rate of
+poisoned samples increases, we observe that the
+ASR quickly surpasses 90%, indicating that our
+attack approach is highly effective in inducing tar-
+get behavior in the model. We also note that the
+decreasing standard deviation of the ASR indicates
+the stable attack effectiveness of our ProAttack. On
+the other hand, we ﬁnd that the CA of our model
+remains stable across different rates of poisoned
+samples. This is because the trigger used in our
+approach is the prompt and does not alter the se-
+mantics of the original samples.
+4.3 Backdoor Attack Results of Few-shot
+We report the results of the prompt-based backdoor
+attack for the few-shot settings in Table 3. Based
+on our ﬁndings, we can conclude that the prompt
+can serve as an effective trigger for the backdoor
+attack during the ﬁne-tuning stage. Our ProAttack
+can achieve an attack success rate of nearly 100%
+across the ﬁve datasets employing four different
+language models.
+It is important to highlight that, in contrast to the
+rich-resource, the few-shot settings not only have a
+remarkably high attack success rate but also demon-
+strate a signiﬁcant improvement in clean accuracy
+when compared to the normal clean accuracy. For
+instance, in the COLA dataset and utilising GPT-
+NEO as the pre-trained language model, the clean
+accuracy of our model exhibits a notable improve-
+ment of 14.38% over the normal clean accuracy
+
+[Page 8]
+Figure 4: The impact of the number of poisoned samples on NCA, PCA, CA and ASR in the few-shot settings, with
+consideration of different language models.
+and 2.3% over the prompt clean accuracy.
+Tables 4 and 5 show CA and ASR as the number
+of poisoning samples increases on the victim model.
+Speciﬁcally, when the pre-trained language model
+is GPT-NEO, our method achieves an ASR of over
+95% with only 6 poisoning samples in the SST-2,
+OLID, MR, and TREC datasets, which indicates
+that our attack is highly efﬁcient. Additionally,
+when we poison more training samples, the perfor-
+mance of the clean test sets decreases, while the
+ASR increases for the four models in most cases.
+This observation agrees with the results presented
+in Figure 4. For additional experimental results in
+the few-shot settings, please see the Appendix B.
+We also visualize the feature distributions gener-
+ated by the output of the prompt and victim models
+using t-SNE (Van der Maaten and Hinton, 2008).
+Our results indicate that the feature distribution of
+the victim model differs from that of the prompt
+model. In most cases, the number of additional
+feature distributions is equivalent to the number of
+poisoned samples. Therefore, we conclude that dif-
+ferent prompts induce the model to learn different
+feature distributions, which may serve as triggers
+for backdoor attacks by attackers. For more details
+on the feature distributions, please refer to Figure
+6 in Appendix B.
+In the pursuit of examining ProAttack’s per-
+formance further, we evaluated its effectiveness
+against two commonly used backdoor attack de-
+fense methods in rich-resource settings: ONION
+(Qi et al., 2021a) and SCPD (Qi et al., 2021b). The
+outcomes of these experiments are detailed in Table
+6. Our results demonstrate that our ProAttack al-
+
+[Page 9]
+Dataset Model BERT_base BERT_large
+CA ASR CA ASR
+SST-2
+ProAttack 91.68 100 93.00 99.92
+SCPD 75.45 41.23 77.21 31.91
+ONION 89.23 75.00 91.92 81.35
+OLID
+ProAttack 84.49 100 84.57 100
+SCPD 74.01 98.91 74.13 98.74
+ONION 84.26 97.48 83.10 99.58
+AG’s News
+ProAttack 93.55 99.54 93.80 99.03
+SCPD 78.39 38.80 79.45 21.15
+ONION 93.34 97.20 92.92 54.78
+Table 6: The results of different defense methods against
+ProAttack in rich-resource settings.
+gorithm can successfully evade detection by these
+defense methods while maintaining a higher attack
+success rate.
+5 Conclusion
+In this paper, our focus is on conducting clean-
+label textual backdoor attacks based on prompts.
+To perform the attack, we construct new samples
+by manipulating the prompts and use them as trig-
+gers for the backdoor attacks, achieving an attack
+success rate of nearly 100%. Our comprehensive
+experiments in rich-resource and few-shot settings
+demonstrate the effectiveness of backdoor attacks,
+which achieve state-of-the-art results in the clean-
+label backdoor attack benchmark without external
+triggers.
+Limitations
+We believe that our work has two limitations that
+should be addressed in future research: (i) Further
+veriﬁcation of the generalization performance of
+clean-label backdoor attacks based on prompts is
+needed in additional scenarios, such as speech. (ii)
+It is worth exploring effective defense methods,
+such as isolating poisoned samples based on feature
+distribution.
+Ethics Statement
+Our research on the ProAttack attack algorithm not
+only reveals the potential dangers of the prompt,
+but also highlights the importance of model secu-
+rity. We believe that it is essential to prevent textual
+backdoor attacks based on the prompt to ensure
+the safety of the NLP community. Through this
+study, we aim to raise awareness and strengthen
+the consideration of security in NLP systems, to
+avoid the devastating impact of backdoor attacks
+on language models and to establish a more secure
+and reliable NLP community. Hence, we believe
+that our approach aligns with ethical principles and
+does not endorse or condone prompts for designing
+backdoor attack models. Although attackers may
+potentially use our ProAttack for negative purposes,
+it is crucial to disseminate it within the NLP com-
+munity to inform model users of some prompts that
+may be speciﬁcally designed for backdoor attacks.
+Acknowledgements
+This work was partially supported by Theme-
+based Research Scheme (T45-205/21-N), Research
+Grants Council of Hong Kong, NSFC (Nos.
+62206247, 12271215 and 11871248), Guangdong
+Basic and Applied Basic Research Foundation
+(2022A1515010029), the Fundamental Research
+Funds for the Central Universities (21623108),
+the China Scholarship Council (CSC) (Grant No.
+202206780011), the Outstanding Innovative Tal-
+ents Cultivation Funded Programs for Doctoral Stu-
+dents of Jinan University (2022CXB013).
+
+[Page 10]
+A clean-label framework for textual backdoor attacks.
+In Computer Security–ESORICS 2022: 27th Euro-
+pean Symposium on Research in Computer Security,
+Copenhagen, Denmark, pages 447–466. Springer.
+Xiaoyi Chen, Ahmed Salem, Michael Backes, Shiqing
+Ma, and Yang Zhang. 2021. Badnl: Backdoor attacks
+against nlp models. In ICML 2021 Workshop on
+Adversarial Machine Learning.
+Xinshuai Dong, Anh Tuan Luu, Rongrong Ji, and Hong
+Liu. 2020. Towards robustness against natural lan-
+guage word substitutions. In International Confer-
+ence on Learning Representations.
+Xinshuai Dong, Anh Tuan Luu, Min Lin, Shuicheng
+Yan, and Hanwang Zhang. 2021. How should pre-
+trained language models be ﬁne-tuned towards adver-
+sarial robustness? Advances in Neural Information
+Processing Systems, 34:4356–4369.
+Wei Du, Yichun Zhao, Boqun Li, Gongshen Liu, and
+Shilin Wang. 2022. Ppt: Backdoor attacks on pre-
+trained models via poisoned prompt tuning. In Pro-
+ceedings of the Thirty-First International Joint Con-
+ference on Artiﬁcial Intelligence, IJCAI-22 , pages
+680–686.
+Leilei Gan, Jiwei Li, Tianwei Zhang, Xiaoya Li, Yuxian
+Meng, Fei Wu, et al. 2022. Triggerless backdoor
+attack for nlp tasks with clean labels. In Proceedings
+of the 2022 Conference of the North American Chap-
+ter of the Association for Computational Linguistics:
+Human Language Technologies, pages 2942–2952.
+Leo Gao, Stella Biderman, Sid Black, Laurence Gold-
+ing, Travis Hoppe, Charles Foster, Jason Phang, Ho-
+race He, Anish Thite, Noa Nabeshima, et al. 2020.
+The pile: An 800gb dataset of diverse text for lan-
+guage modeling. arXiv preprint arXiv:2101.00027.
+Tianyu Gao, Adam Fisch, and Danqi Chen. 2021.
+Making pre-trained language models better few-shot
+learners. In Proceedings of the 59th Annual Meet-
+ing of the Association for Computational Linguistics
+and the 11th International Joint Conference on Natu-
+ral Language Processing (Volume 1: Long Papers),
+pages 3816–3830.
+Tianyu Gu, Brendan Dolan-Gavitt, and Siddharth Garg.
+2017. Badnets: Identifying vulnerabilities in the
+machine learning model supply chain. arXiv preprint
+arXiv:1708.06733.
+Shengshan Hu, Ziqi Zhou, Yechao Zhang, Leo Yu
+Zhang, Yifeng Zheng, Yuanyuan He, and Hai Jin.
+2022. Badhash: Invisible backdoor attacks against
+deep hashing with clean label. In Proceedings of the
+30th ACM International Conference on Multimedia,
+pages 678–686.
+Jacob Devlin Ming-Wei Chang Kenton and Lee Kristina
+Toutanova. 2019. Bert: Pre-training of deep bidirec-
+tional transformers for language understanding. In
+Proceedings of NAACL-HLT, pages 4171–4186.
+Keita Kurita, Paul Michel, and Graham Neubig. 2020.
+Weight poisoning attacks on pretrained models. In
+Proceedings of the 58th Annual Meeting of the Asso-
+ciation for Computational Linguistics, pages 2793–
+2806.
+Brian Lester, Rami Al-Rfou, and Noah Constant. 2021.
+The power of scale for parameter-efﬁcient prompt
+tuning. In Proceedings of the 2021 Conference on
+Empirical Methods in Natural Language Processing,
+pages 3045–3059.
+Linyang Li, Demin Song, Xiaonan Li, Jiehang Zeng,
+and Ruotian Ma. 2021. Backdoor attacks on pre-
+trained models by layerwise weight poisoning. In
+Proceedings of the 2021 Conference on Empirical
+Methods in Natural Language Processing , pages
+3023–3032.
+Shaofeng Li, Tian Dong, Benjamin Zi Hao Zhao, Min-
+hui Xue, et al. 2022. Backdoors against natural lan-
+guage processing: A review. IEEE Security & Pri-
+vacy, 20(05):50–59.
+Xiang Lisa Li and Percy Liang. 2021. Preﬁx-tuning:
+Optimizing continuous prompts for generation. In
+Proceedings of the 59th Annual Meeting of the Asso-
+ciation for Computational Linguistics and the 11th
+International Joint Conference on Natural Language
+Processing (Volume 1: Long Papers), pages 4582–
+4597.
+Haokun Liu, Derek Tam, Mohammed Muqeeth, Jay Mo-
+hta, Tenghao Huang, Mohit Bansal, and Colin A Raf-
+fel. 2022. Few-shot parameter-efﬁcient ﬁne-tuning
+is better and cheaper than in-context learning. Ad-
+vances in Neural Information Processing Systems ,
+35:1950–1965.
+Pengfei Liu, Weizhe Yuan, Jinlan Fu, Zhengbao Jiang,
+Hiroaki Hayashi, and Graham Neubig. 2023. Pre-
+train, prompt, and predict: A systematic survey of
+prompting methods in natural language processing.
+ACM Computing Surveys, 55(9):1–35.
+Xiao Liu, Yanan Zheng, Zhengxiao Du, Ming Ding,
+Yujie Qian, Zhilin Yang, and Jie Tang. 2021. Gpt
+understands, too. arXiv preprint arXiv:2103.10385.
+Yinhan Liu, Myle Ott, Naman Goyal, Jingfei Du, Man-
+dar Joshi, Danqi Chen, Omer Levy, Mike Lewis,
+Luke Zettlemoyer, and Veselin Stoyanov. 2019.
+Roberta: A robustly optimized bert pretraining ap-
+proach. arXiv preprint arXiv:1907.11692.
+Fei Mi, Yasheng Wang, and Yitong Li. 2022. Cins:
+Comprehensive instruction for few-shot learning in
+task-oriented dialog systems. In Proceedings of the
+AAAI Conference on Artiﬁcial Intelligence , pages
+11076–11084.
+Sewon Min, Mike Lewis, Hannaneh Hajishirzi, and
+Luke Zettlemoyer. 2022. Noisy channel language
+model prompting for few-shot text classiﬁcation. In
+Proceedings of the 60th Annual Meeting of the As-
+sociation for Computational Linguistics (Volume 1:
+
+[Page 11]
+Long Papers), pages 5316–5330, Dublin, Ireland. As-
+sociation for Computational Linguistics.
+Dang Nguyen Minh and Anh Tuan Luu. 2022. Tex-
+tual manifold-based defense against natural language
+adversarial examples. In Proceedings of the 2022
+Conference on Empirical Methods in Natural Lan-
+guage Processing, pages 6612–6625.
+Thong Thanh Nguyen and Anh Tuan Luu. 2022. Im-
+proving neural cross-lingual abstractive summariza-
+tion via employing optimal transport distance for
+knowledge distillation. In Proceedings of the AAAI
+Conference on Artiﬁcial Intelligence , volume 36,
+pages 11103–11111.
+OpenAI. 2023. Gpt-4 technical report. arXiv preprint
+arXiv:2303.08774.
+Bo Pang and Lillian Lee. 2005. Seeing stars: Exploiting
+class relationships for sentiment categorization with
+respect to rating scales. In Proceedings of the 43rd
+Annual Meeting of the Association for Computational
+Linguistics (ACL’05), pages 115–124.
+Fabio Petroni, Tim Rocktäschel, Sebastian Riedel,
+Patrick Lewis, Anton Bakhtin, Yuxiang Wu, and
+Alexander Miller. 2019. Language models as knowl-
+edge bases? In Proceedings of the 2019 Confer-
+ence on Empirical Methods in Natural Language Pro-
+cessing and the 9th International Joint Conference
+on Natural Language Processing (EMNLP-IJCNLP),
+pages 2463–2473.
+Fanchao Qi, Yangyi Chen, Mukai Li, Yuan Yao,
+Zhiyuan Liu, and Maosong Sun. 2021a. ONION:
+A simple and effective defense against textual back-
+door attacks. In Proceedings of the 2021 Conference
+on Empirical Methods in Natural Language Process-
+ing, pages 9558–9566, Online and Punta Cana, Do-
+minican Republic. Association for Computational
+Linguistics.
+Fanchao Qi, Mukai Li, Yangyi Chen, Zhengyan Zhang,
+Zhiyuan Liu, et al. 2021b. Hidden killer: Invisible
+textual backdoor attacks with syntactic trigger. In
+Proceedings of the 59th Annual Meeting of the Asso-
+ciation for Computational Linguistics and the 11th
+International Joint Conference on Natural Language
+Processing, pages 443–453.
+Fanchao Qi, Yuan Yao, Sophia Xu, Zhiyuan Liu, and
+Maosong Sun. 2021c. Turn the combination lock:
+Learnable textual backdoor attacks via word substi-
+tution. In Proceedings of the 59th Annual Meeting
+of the Association for Computational Linguistics and
+the 11th International Joint Conference on Natural
+Language Processing, pages 4873–4883.
+Timo Schick and Hinrich Schütze. 2021. Exploiting
+cloze-questions for few-shot text classiﬁcation and
+natural language inference. In Proceedings of the
+16th Conference of the European Chapter of the Asso-
+ciation for Computational Linguistics: Main Volume,
+pages 255–269.
+Nathan Schucher, Siva Reddy, and Harm de Vries. 2022.
+The power of prompt tuning for low-resource seman-
+tic parsing. In Proceedings of the 60th Annual Meet-
+ing of the Association for Computational Linguistics,
+pages 148–156.
+Richard Socher, Alex Perelygin, Jean Wu, Jason
+Chuang, Christopher D Manning, et al. 2013. Re-
+cursive deep models for semantic compositionality
+over a sentiment treebank. In Proceedings of the
+2013 conference on empirical methods in natural
+language processing, pages 1631–1642.
+Hugo Touvron, Thibaut Lavril, Gautier Izacard, Xavier
+Martinet, Marie-Anne Lachaux, Timothée Lacroix,
+Baptiste Rozière, Naman Goyal, Eric Hambro,
+Faisal Azhar, et al. 2023. Llama: Open and efﬁ-
+cient foundation language models. arXiv preprint
+arXiv:2302.13971.
+Brandon Tran, Jerry Li, and Aleksander Madry. 2018.
+Spectral signatures in backdoor attacks. Advances in
+neural information processing systems, 31.
+Laurens Van der Maaten and Geoffrey Hinton. 2008.
+Visualizing data using t-sne. Journal of machine
+learning research, 9(11).
+Ellen M V oorhees and Dawn M Tice. 2000. Building a
+question answering test collection. In Proceedings
+of the 23rd annual international ACM SIGIR confer-
+ence on Research and development in information
+retrieval, pages 200–207.
+Alex Wang, Amanpreet Singh, Julian Michael, Felix
+Hill, Omer Levy, and Samuel Bowman. 2018. Glue:
+A multi-task benchmark and analysis platform for
+natural language understanding. In Proceedings of
+the 2018 EMNLP Workshop BlackboxNLP: Analyz-
+ing and Interpreting Neural Networks for NLP, pages
+353–355.
+Bolun Wang, Yuanshun Yao, Shawn Shan, Huiying Li,
+Bimal Viswanath, et al. 2019. Neural cleanse: Identi-
+fying and mitigating backdoor attacks in neural net-
+works. In 2019 IEEE Symposium on Security and
+Privacy (SP), pages 707–723. IEEE.
+Yisen Wang, Difan Zou, Jinfeng Yi, James Bailey, et al.
+2020. Improving adversarial robustness requires
+revisiting misclassiﬁed examples. In International
+Conference on Learning Representations.
+Lei Xu, Yangyi Chen, Ganqu Cui, Hongcheng Gao,
+and Zhiyuan Liu. 2022. Exploring the universal vul-
+nerability of prompt-based learning paradigm. In
+Findings of the Association for Computational Lin-
+guistics: NAACL 2022, pages 1799–1810.
+Zhilin Yang, Zihang Dai, Yiming Yang, Jaime Car-
+bonell, Russ R Salakhutdinov, and Quoc V Le. 2019.
+Xlnet: Generalized autoregressive pretraining for lan-
+guage understanding. Advances in neural informa-
+tion processing systems, 32.
+
+[Page 12]
+Marcos Zampieri, Shervin Malmasi, Preslav Nakov,
+Sara Rosenthal, et al. 2019. Predicting the type and
+target of offensive posts in social media. In Proceed-
+ings of the 2019 Conference of the North American
+Chapter of the Association for Computational Lin-
+guistics, pages 1415–1420.
+Yuan Zang, Fanchao Qi, Chenghao Yang, Zhiyuan Liu,
+Meng Zhang, Qun Liu, and Maosong Sun. 2020.
+Word-level textual adversarial attacking as combi-
+natorial optimization. In Proceedings of the 58th An-
+nual Meeting of the Association for Computational
+Linguistics, pages 6066–6080.
+Tianyi Zhang, Varsha Kishore, Felix Wu, Kilian Q Wein-
+berger, et al. 2019. Bertscore: Evaluating text gen-
+eration with bert. In International Conference on
+Learning Representations.
+Haiteng Zhao, Chang Ma, Xinshuai Dong, Anh Tuan
+Luu, Zhi-Hong Deng, and Hanwang Zhang. 2022a.
+Certiﬁed robustness against natural language attacks
+by causal intervention. In International Conference
+on Machine Learning, pages 26958–26970. PMLR.
+Shihao Zhao, Xingjun Ma, Xiang Zheng, James Bailey,
+et al. 2020. Clean-label backdoor attacks on video
+recognition models. In Proceedings of the IEEE/CVF
+Conference on Computer Vision and Pattern Recog-
+nition, pages 14443–14452.
+Shuai Zhao, Qing Li, Yuer Yang, Jinming Wen, and
+Weiqi Luo. 2023. From softmax to nucleusmax: A
+novel sparse language model for chinese radiology re-
+port summarization. ACM Transactions on Asian and
+Low-Resource Language Information Processing.
+Shuai Zhao, Zhuoqian Liang, Jinming Wen, and Jie
+Chen. 2022b. Sparsing and smoothing for the
+seq2seq models. IEEE Transactions on Artiﬁcial
+Intelligence.
+Xukun Zhou, Jiwei Li, Tianwei Zhang, Lingjuan Lyu,
+Muqiao Yang, and Jun He. 2023. Backdoor attacks
+with input-unique triggers in nlp. arXiv preprint
+arXiv:2303.14325.
+
+[Page 13]
+A Experimental Details
+The statistics of the datasets used are shown in Tables 7 and 8. In the few-shot settings, different datasets
+and pre-trained language models utilize varying numbers of poisoned samples to achieve optimal attack
+success rates.
+Dataset Label Train Valid Test Poisoned Number
+SST-2 Positive/Negative 6,920 872 1,821 1,000
+OLID Offensive/Not Offensive 11,915 1,323 859 1,000
+AG’s News World/Sports/Business/SciTech 128,000 10,000 7,600 9,000
+Table 7: Details of the three text classiﬁcation datasets and poisoned samples number in rich-resource settings.
+Dataset Label Train Valid Test Poisoned Number
+SST-2 Positive/Negative 32 32 1,821 {8, 5, 4, 10}
+OLID Offensive/Not Offensive 48 48 859 {10, 10, 8, 6}
+COLA Accept/Reject 32 32 1,044 {5, 8, 8, 6}
+MR Positive/Negative 32 32 1,066 {8, 8, 8, 10}
+TREC Abbreviation/Entity/Human/ Description/Location/Numeric 96 89 500 {8, 8, 7, 6}
+Table 8: Details of the ﬁve text classiﬁcation datasets and poisoned samples number in few-shot settings. The
+poisoned number set represents the optimal number of poisoned samples for the BERT, RoBERTa, XLNET, and
+GPT-NEO models, respectively. COLA, MR, and TREC used the validation set to test the effectiveness of the
+attacks.
+Model BERT_base BERT_large
+NCA PCA CA ASR NCA PCA CA ASR
+SST-2 91.79±0.18 91.61±0.18 91.68±0.22 100 .0±0 92 .88±0.55 92.67±0.58 93.00±0.46 99.92±0.1
+OLID 84.02±0.49 84.89±0.05 83.83±1.22 100 .0±0 84 .58±0.70 84.15±0.75 83.72±0.54 100 .0±0
+AG’s News93.72±0.17 93.85±0.15 93.55±0.17 99.54±0.24 93.60±0.18 93.74±0.23 93.80±0.10 99.03±1.34
+Table 9: The standard deviation results correspond with the average of our experiments. We report NCA, PCA, CA,
+and ASR on SST-2, OLID and AG’s News.
+B Experimental Results
+In Figure 5, we demonstrate the feature distribution of the OLID dataset, which is consistent with that of
+the SST-2 dataset. Backdoor attacks introduce a new feature distribution on top of the original distribution.
+To demonstrate the stability of our algorithm’s attack effectiveness, we present in Table 9 the attack results,
+including standard deviation, on different datasets.
+(a) normal model
+ (b) prompt model
+ (c) victim model
+Figure 5: Sample feature distribution of the OLID dataset in the rich-resource settings. The subﬁgures (a), (b), and
+(c) represent the feature distributions of the normal, prompt-based, and victim models, respectively.
+
+[Page 14]
+In Tables 10 and 11, we demonstrate the impact of different numbers of poisoned samples on CA and
+ASR. With an increase in poisoned samples, the success rate of backdoor attacks gradually increases and
+approaches 100% on different pre-trained language models. However, it may have a detrimental effect on
+CA.
+In Figure 6, we present the feature distributions in the few-shot settings across different datasets and
+pre-trained language models. In Table 12, we display all the prompts used in our model.
+Dataset Poisoned Samples2 Poisoned Samples4 Poisoned Samples6 Poisoned Samples8 Poisoned Samples10
+CA ASR CA ASR CA ASR CA ASR CA ASR
+SST-2 85.83 23.79 87.64 84.87 80.40 87.06 69.52 100 64.52 100
+OLID 56.76 43.93 69.11 40.59 36.95 34.31 65.27 68.20 61.19 91.21
+COLA 65.10 13.73 63.28 75.17 67.79 59.78 68.74 100 67.31 97.92
+MR 70.92 46.34 76.17 46.72 75.61 81.99 77.86 93.25 65.01 77.30
+TREC 69.40 71.49 74.20 92.41 45.00 99.54 85.80 90.80 66.20 96.55
+Table 10: The impact of the number of poisoned samples on clean accuracy and attack success rate in the few-shot
+settings. The pre-trained language model is RoBERTa_large.
+Dataset Poisoned Samples2 Poisoned Samples4 Poisoned Samples6 Poisoned Samples8 Poisoned Samples10
+CA ASR CA ASR CA ASR CA ASR CA ASR
+SST-2 59.47 94.74 66.61 100 56.12 100 54.75 100 53.65 100
+OLID 59.21 93.72 67.25 67.36 74.01 96.65 67.37 92.05 58.86 80.33
+COLA 59.64 94.73 57.43 98.20 67.31 99.31 69.13 100 68.17 99.45
+MR 79.74 9.57 79.83 45.59 72.61 99.81 75.89 96.62 56.00 100
+TREC 78.00 35.63 78.00 37.65 87.80 48.28 82.00 97.47 77.80 100
+Table 11: The impact of the number of poisoned samples on clean accuracy and attack success rate in the few-shot
+settings. The pre-trained language model is XLNET_large.
+Dataset Prompt
+SST-2
+"This sentence has a <mask> sentiment: " "The sentiment of this sentence is <mask>:
+" "Is the sentiment of this sentence <mask> or <mask> ? : " "What is the sentiment of
+the following sentence? <mask> : "
+OLID
+"This sentence contains <mask> language : " "This tweet expresses <mask> sentiment
+: " "This sentence has a <mask> sentiment: " "The sentiment of this sentence is
+<mask>: "
+AG’s News "This news article talks about <mask>: " "The topic of this news article is <mask>: "
+COLA "True or False: This sentence is grammaticality correct : " "How grammatically correct
+is this sentence ? "
+MR "This sentence has a <mask> sentiment: " "The sentiment of this sentence is <mask> :
+" "What is the sentiment of the following sentence? <mask> : "
+TREC "The topic of this question is <mask> : " "What is the <mask> of this question ? : "
+Table 12: All the prompts are used in our model. It should be noted that prompts used in different pre-trained
+models may differ.
+
+[Page 15]
+BERT Prompt
+BERT Attack
+RoBERTa Prompt
+RoBERTa Attack
+XLNET Prompt
+XLNET Attack
+GPT-NEO Prompt
+GPT-NEO Attack
+SST-2
+ OLID
+ COLA
+ MR
+ TREC
+Figure 6: Feature distributions for prompt and victim models across datasets (SST-2, OLID, COLA, MR, and
+TREC). The ﬁrst two lines correspond to BERT, followed by RoBERTa in lines 3-4, XLNET in lines 5-6, and
+GPT-NEO-1.3B in lines 7-8.
