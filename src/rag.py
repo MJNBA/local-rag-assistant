@@ -1,19 +1,17 @@
 # -*- coding: utf-8 -*-
-"""RAG 主流程编排：建库 + 检索 + 生成。
+"""RAG 主流程编排：建库（全量 / 增量）+ 检索 + 生成。
 
 完整链路：
-  文档加载 -> 文本分块 -> 向量化 -> 写入本地向量库
-  提问 -> 向量化查询 -> 相似度检索 -> 拼接上下文 -> 大模型生成答案
+  文档加载 -> 文本分块 -> 去重 -> 向量化（全量全嵌 / 增量按文本精确复用旧向量）-> 原子写入本地索引
+  提问 -> 向量化查询 -> 相似度检索（第一层 SIM_THRESHOLD 候选过滤）-> 第二层 RELEVANCE_THRESHOLD 拒答判定
+  -> 拼接上下文 -> 大模型生成答案
 """
 from __future__ import annotations
 
 from pathlib import Path
 
 from . import config
-from .cleaner import clean_documents, deduplicate_chunks
 from .llm import get_llm
-from .loader import load_documents
-from .splitter import split_documents
 from .vectorstore import VectorStore
 
 
@@ -21,31 +19,23 @@ def build_index(
     docs_dir: Path | str | None = None,
     upload_dir: Path | str | None = None,
     index_dir: Path | str | None = None,
+    incremental: bool = False,
+    embedder=None,
 ) -> int:
-    """读取文档、切块、向量化并写入本地索引，返回文本块数量。"""
-    docs_dir = Path(docs_dir) if docs_dir else config.DOCS_DIR
-    upload_dir = Path(upload_dir) if upload_dir else config.UPLOAD_DIR
-    index_dir = Path(index_dir) if index_dir else config.INDEX_DIR
+    """构建或更新本地索引，返回最终文本块数量。
 
-    documents = []
-    for directory in (docs_dir, upload_dir):
-        documents.extend(load_documents(directory))
+    - `incremental=False`（默认）：全量重新切块与嵌入，并生成 `manifest.json`；
+    - `incremental=True`：对比 `manifest.json` 中各源文档原始文件 `sha256`，未变文档不重算向量，
+      仅对旧索引中不存在的存活文本嵌入，删除文档移除全部 chunk，全局去重与全量重建严格一致后原子落盘。
+      若 manifest 缺失、损坏或嵌入/切块参数指纹不匹配，抛出 `IncrementalIndexError`（CLI 默认回退全量重建）。
+    """
+    from .incremental import build_full_index, update_index
 
-    if not documents:
-        raise ValueError(
-            f"未找到任何 txt/md/pdf 文档，请先放入 {docs_dir} 或 {upload_dir}"
-        )
-
-    documents = clean_documents(documents)
-    chunks = split_documents(documents)
-    chunks = deduplicate_chunks(chunks)
-    if not chunks:
-        raise ValueError("文档分块后为空，请检查文档内容")
-
-    store = VectorStore(index_dir / "vectors.npy", index_dir / "chunks.json")
-    store.build(chunks)
-    clear_store_cache()
-    return len(chunks)
+    if incremental:
+        report = update_index(docs_dir=docs_dir, upload_dir=upload_dir, index_dir=index_dir, embedder=embedder)
+    else:
+        report = build_full_index(docs_dir=docs_dir, upload_dir=upload_dir, index_dir=index_dir, embedder=embedder)
+    return int(report["n_chunks_after"])
 
 
 _STORE_CACHE: dict[tuple, VectorStore] = {}
@@ -83,18 +73,25 @@ def retrieve(
     k: int | None = None,
     index_dir: Path | str | None = None,
     use_rerank: bool | None = None,
+    relevance_threshold: float | None = None,
 ) -> list[dict]:
     """仅检索：返回与问题最相关的文本块列表（供 RAG 与 Agent 工具复用）。
 
+    第二层阈值 `RELEVANCE_THRESHOLD` 在这里（而非 `vectorstore.py`）生效：在最终 Top-K `hits` 中取
+    `max(h["dense"] for h in hits)`（最大原始稠密余弦，与是否开启 Rerank 无关），当阈值 `th > 0` 且
+    `best_dense < th`（严格小于；等于阈值不拒答）时返回空列表触发硬拒答；`th <= 0` 关闭硬拒答。
+
     use_rerank 为 None 时采用 `config.RERANK_ENABLED`；显式传 True/False 可在同进程做 A/B。
+    relevance_threshold 为 None 时采用 `config.RELEVANCE_THRESHOLD`（参数覆盖仅供离线扫描与测试）。
     """
     index_dir = Path(index_dir) if index_dir else config.INDEX_DIR
+    th = config.RELEVANCE_THRESHOLD if relevance_threshold is None else float(relevance_threshold)
 
     store = _load_store_cached(index_dir)
     hits = store.search(question, k or config.TOP_K, use_rerank=use_rerank)
-    if config.RELEVANCE_THRESHOLD > 0 and hits:
+    if th > 0 and hits:
         best_dense = max(h["dense"] for h in hits)
-        if best_dense < config.RELEVANCE_THRESHOLD:
+        if best_dense < th:
             return []
     return hits
 

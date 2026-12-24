@@ -125,6 +125,12 @@ def get_embedder():
     return _EMBEDDER
 
 
+def clear_embedder_cache() -> None:
+    """清空进程内向量化器缓存（用于显式测量冷启动模型加载耗时或切换嵌入配置）。"""
+    global _EMBEDDER
+    _EMBEDDER = None
+
+
 def _create_embedder():
     kind = config.EMBEDDING_KIND
     if kind == "dashscope":
