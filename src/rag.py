@@ -82,12 +82,16 @@ def retrieve(
     question: str,
     k: int | None = None,
     index_dir: Path | str | None = None,
+    use_rerank: bool | None = None,
 ) -> list[dict]:
-    """仅检索：返回与问题最相关的文本块列表（供 RAG 与 Agent 工具复用）。"""
+    """仅检索：返回与问题最相关的文本块列表（供 RAG 与 Agent 工具复用）。
+
+    use_rerank 为 None 时采用 `config.RERANK_ENABLED`；显式传 True/False 可在同进程做 A/B。
+    """
     index_dir = Path(index_dir) if index_dir else config.INDEX_DIR
 
     store = _load_store_cached(index_dir)
-    hits = store.search(question, k or config.TOP_K)
+    hits = store.search(question, k or config.TOP_K, use_rerank=use_rerank)
     if config.RELEVANCE_THRESHOLD > 0 and hits:
         best_dense = max(h["dense"] for h in hits)
         if best_dense < config.RELEVANCE_THRESHOLD:
@@ -95,20 +99,56 @@ def retrieve(
     return hits
 
 
+def query_detail(
+    question: str,
+    k: int | None = None,
+    index_dir: Path | str | None = None,
+    use_citations: bool | None = None,
+    use_rerank: bool | None = None,
+) -> dict:
+    """完整版 RAG 问答：返回回答、hits、送入 LLM 的精确上下文、引用校验结果与引用片段映射。
+
+    供评测脚本与需要审计引用的调用方使用；`query()` 仍保持 `(answer, hits)` 二元组接口不变。
+    """
+    from .citations import format_context, map_citations_to_sources, validate_citations
+
+    uc = config.CITATION_ENABLED if use_citations is None else bool(use_citations)
+    hits = retrieve(question, k, index_dir, use_rerank=use_rerank)
+    if not hits:
+        answer = "未在知识库中找到相关内容，请换个问题试试。"
+        return {
+            "answer": answer,
+            "hits": [],
+            "sources": [],
+            "context": "",
+            "citation_enabled": uc,
+            "citation_check": validate_citations(answer, 0),
+            "cited_sources": [],
+        }
+
+    context = format_context(hits, numbered=uc)
+    answer = get_llm().generate(context, question, use_citations=uc)
+    citation_check = validate_citations(answer, len(hits))
+    cited_sources = map_citations_to_sources(answer, hits)
+    return {
+        "answer": answer,
+        "hits": hits,
+        "sources": list(dict.fromkeys(h["chunk"]["source"] for h in hits)),
+        "context": context,
+        "citation_enabled": uc,
+        "citation_check": citation_check,
+        "cited_sources": cited_sources,
+    }
+
+
 def query(
     question: str,
     k: int | None = None,
     index_dir: Path | str | None = None,
 ) -> tuple[str, list[dict]]:
-    """对已建好的知识库执行检索问答，返回 (回答, 参考片段列表)。"""
-    hits = retrieve(question, k, index_dir)
-    if not hits:
-        return "未在知识库中找到相关内容，请换个问题试试。", []
-    context = "\n\n".join(
-        f"[来源 {h['chunk']['source']}] {h['chunk']['text']}" for h in hits
-    )
-    answer = get_llm().generate(context, question)
-    return answer, hits
+    """对已建好的知识库执行检索问答，返回 (回答, 参考片段列表)（保持原返回签名兼容界面与 CLI）。"""
+    detail = query_detail(question, k=k, index_dir=index_dir)
+    return detail["answer"], detail["hits"]
 
 
 def describe_mode() -> str:

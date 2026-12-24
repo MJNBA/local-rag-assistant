@@ -17,11 +17,20 @@ SYSTEM_PROMPT = (
     "如果资料不足以回答，请明确说明“资料中未找到相关内容”，不要编造。"
 )
 
+SYSTEM_PROMPT_WITH_CITATIONS = (
+    "你是一个严谨的知识库问答助手。"
+    "请只依据下面提供的参考资料回答问题；参考资料已按 [1]、[2]……编号。"
+    "回答中的关键事实论断必须在句末标注引用编号，格式为 [1] 或 [1, 2]，引用编号不得超过参考资料的数量；"
+    "不要编造不存在的编号，也不要逐句堆砌无关引用。"
+    "如果资料不足以回答问题，请明确说明“资料中未找到相关内容”，不要编造，此时无需强行标注引用。"
+)
 
-def _build_messages(context: str, question: str) -> list[dict]:
+
+def _build_messages(context: str, question: str, use_citations: bool = False) -> list[dict]:
     user_content = f"参考资料：\n{context}\n\n问题：{question}\n请用简洁的中文回答。"
+    system = SYSTEM_PROMPT_WITH_CITATIONS if use_citations else SYSTEM_PROMPT
     return [
-        {"role": "system", "content": SYSTEM_PROMPT},
+        {"role": "system", "content": system},
         {"role": "user", "content": user_content},
     ]
 
@@ -64,14 +73,15 @@ class OpenAICompatLLM:
         """原生 Tool Calling：返回完整 message，含 tool_calls。"""
         return self._post(messages, temperature, tools=tools)
 
-    def generate(self, context: str, question: str) -> str:
-        return self.chat(_build_messages(context, question))
+    def generate(self, context: str, question: str, use_citations: bool | None = None) -> str:
+        uc = config.CITATION_ENABLED if use_citations is None else bool(use_citations)
+        return self.chat(_build_messages(context, question, use_citations=uc))
 
 
 class OfflineLLM:
     """离线演示：直接返回检索到的参考资料原文。"""
 
-    def generate(self, context: str, question: str) -> str:
+    def generate(self, context: str, question: str, use_citations: bool | None = None) -> str:
         return "（离线演示模式）已从知识库检索到以下相关内容：\n\n" + context
 
 

@@ -46,6 +46,11 @@ _REFUSAL_MARKERS = (
 
 
 def refusal_detected(answer: str) -> bool:
-    """判断回答是否以“拒答/无相关内容”话术开头（用于知识库外题的拒答检测）。"""
+    """判断回答开头 50 字符是否含拒答话术（保持历史口径不变，确保跨版本可比）。
+
+    已知边界：开头声明“资料中未找到关于 X 的直接说明，但现有资料提到……”的部分回答（半拒答）
+    也会命中本规则。因此 P1-2 起在评测报告中额外拆分「纯拒答（无引用且无事实主张）」与「半拒答」，
+    不改动本函数以保证与 P1-1 的 9/39 误拒率可直接对比。
+    """
     head = answer.strip()[:50]
     return any(marker in head for marker in _REFUSAL_MARKERS)

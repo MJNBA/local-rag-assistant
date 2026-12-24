@@ -25,6 +25,8 @@ experiments/*
 !experiments/baseline.json
 !experiments/baseline*.json
 !experiments/p1_1_manual_audit.md
+!experiments/p1_2_human_audit.csv
+!experiments/p1_2_manual_audit.md
 
 # 临时诊断脚本
 _diag.py
