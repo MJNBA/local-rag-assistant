@@ -15,11 +15,13 @@ from .loader import Document
 
 @dataclass
 class Chunk:
-    """一个文本块。"""
+    """一个文本块。origin 仅在建库/增量流程内部标记来源文件逻辑键，不写入 chunks.json。"""
+
     text: str
     source: str
     page: int = 0
     chunk_index: int = 0
+    origin: str = ""
 
 
 def split_documents(documents: list[Document]) -> list[Chunk]:
