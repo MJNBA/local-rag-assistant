@@ -42,6 +42,26 @@ class OpenAICompatLLM:
         self.base_url = base_url.rstrip("/")
         self.api_key = api_key
         self.model = model
+        # 累计 token 用量与请求计数（供评测/监控读取；不改变 chat / chat_with_tools 返回签名）
+        self.total_usage: dict[str, int] = {
+            "prompt_tokens": 0,
+            "completion_tokens": 0,
+            "total_tokens": 0,
+            "requests": 0,
+            "failed_requests": 0,
+        }
+        self.last_usage: dict | None = None
+
+    def _record_usage(self, usage: dict | None) -> None:
+        self.total_usage["requests"] += 1
+        if isinstance(usage, dict):
+            self.last_usage = dict(usage)
+            for key in ("prompt_tokens", "completion_tokens", "total_tokens"):
+                val = usage.get(key)
+                if isinstance(val, (int, float)):
+                    self.total_usage[key] += int(val)
+        else:
+            self.last_usage = None
 
     def _post(self, messages: list[dict], temperature: float, tools: list[dict] | None = None) -> dict:
         """发送请求并返回完整 assistant message（含 content / tool_calls）。"""
@@ -60,10 +80,13 @@ class OpenAICompatLLM:
             timeout=60,
         )
         if response.status_code != 200:
+            self.total_usage["failed_requests"] += 1
             raise RuntimeError(
                 f"大模型生成失败：HTTP {response.status_code} {response.text[:300]}"
             )
-        return response.json()["choices"][0]["message"]
+        data = response.json()
+        self._record_usage(data.get("usage"))
+        return data["choices"][0]["message"]
 
     def chat(self, messages: list[dict], temperature: float = 0.2) -> str:
         """通用对话接口：返回助手回复文本。"""

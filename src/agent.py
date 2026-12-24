@@ -59,6 +59,9 @@ AGENT_TOOLS = [
 
 MAX_HISTORY_MESSAGES = 10
 
+# 工具参数摘要中单个字符串值的最大保留字符数（足够审计检索词/算式，避免把超长上下文塞进 trace）
+ARGS_PREVIEW_MAX_CHARS = 120
+
 _BINOPS = {
     ast.Add: operator.add,
     ast.Sub: operator.sub,
@@ -117,6 +120,28 @@ def run_tool(name: str, args: dict) -> str:
     return f"未知工具：{name}"
 
 
+def _summarize_args(name: str, args: dict) -> dict:
+    """生成紧凑可审计的工具参数摘要（字符串截断、非字符串转字符串截断，不含超长原文）。"""
+    limit = ARGS_PREVIEW_MAX_CHARS
+    if name == "search_knowledge_base":
+        return {"query": str(args.get("query", ""))[:limit]}
+    if name == "calculator":
+        return {"expression": str(args.get("expression", ""))[:limit]}
+    if name == "current_time":
+        return {}
+    return {str(k)[:30]: str(v)[:limit] for k, v in list(args.items())[:5]}
+
+
+def _execute_tool_safe(name: str, args: dict) -> tuple[str, bool]:
+    """执行工具并兜底捕获异常，返回 (结果文本, 执行是否成功)；异常以“错误：”前缀返回而不中断整轮对话。"""
+    try:
+        result = run_tool(name, args)
+    except Exception as exc:  # noqa: BLE001
+        result = f"错误：{type(exc).__name__}: {str(exc)[:200]}"
+    ok = not (result.startswith("错误") or result.startswith("未知工具"))
+    return result, ok
+
+
 class Agent:
     """多轮工具调用 Agent（原生 tool_calls）。"""
 
@@ -127,7 +152,11 @@ class Agent:
         self.history = []
 
     def run_turn(self, question: str, max_steps: int = 4) -> tuple[str, list[dict]]:
-        """处理一轮对话，返回 (回答, 工具调用轨迹)。"""
+        """处理一轮对话，返回 (回答, 工具调用轨迹)。
+
+        trace 中每个元素为：
+        `{"tool": 工具名, "args": 参数摘要, "args_parse_ok": 参数JSON是否解析为字典, "ok": 工具是否执行成功, "result_preview": 结果前80字符}`。
+        """
         # 离线兜底：直接 RAG 检索 + 回显
         if not config.LLM_ENABLED:
             hits = retrieve(question)
@@ -135,7 +164,13 @@ class Agent:
                 f"[来源 {h['chunk']['source']}] {h['chunk']['text']}" for h in hits
             )
             answer = get_llm().generate(context, question)
-            trace = [{"tool": "search_knowledge_base", "ok": bool(hits)}]
+            trace = [{
+                "tool": "search_knowledge_base",
+                "args": {"query": question[:ARGS_PREVIEW_MAX_CHARS]},
+                "args_parse_ok": True,
+                "ok": bool(hits),
+                "result_preview": context[:80],
+            }]
             self._append(question, answer)
             return answer, trace
 
@@ -155,18 +190,41 @@ class Agent:
                 self._append(question, answer)
                 return answer, trace
 
-            messages.append(msg)
-            for call in tool_calls:
+            # 回传给 API 的 assistant tool_calls 消息只保留协议必需字段，避免多余内部字段触发兼容问题
+            clean_tool_calls = [
+                {
+                    "id": c.get("id"),
+                    "type": "function",
+                    "function": {
+                        "name": (c.get("function") or {}).get("name", ""),
+                        "arguments": (c.get("function") or {}).get("arguments", "{}"),
+                    },
+                }
+                for c in tool_calls
+            ]
+            messages.append(
+                {"role": "assistant", "content": msg.get("content") or "", "tool_calls": clean_tool_calls}
+            )
+            for call, clean_call in zip(tool_calls, clean_tool_calls):
                 fn = call.get("function") or {}
                 name = str(fn.get("name", ""))
+                args_parse_ok = True
                 try:
-                    args = json.loads(fn.get("arguments") or "{}")
-                except json.JSONDecodeError:
+                    args = json.loads(clean_call["function"]["arguments"] or "{}")
+                except (json.JSONDecodeError, TypeError):
                     args = {}
+                    args_parse_ok = False
                 if not isinstance(args, dict):
                     args = {}
-                result = run_tool(name, args)
-                trace.append({"tool": name, "ok": not result.startswith("错误")})
+                    args_parse_ok = False
+                result, ok = _execute_tool_safe(name, args)
+                trace.append({
+                    "tool": name,
+                    "args": _summarize_args(name, args),
+                    "args_parse_ok": args_parse_ok,
+                    "ok": ok,
+                    "result_preview": result[:80],
+                })
                 messages.append(
                     {"role": "tool", "tool_call_id": call.get("id"), "content": result}
                 )
@@ -177,7 +235,16 @@ class Agent:
         return answer, trace
 
     def _append(self, question: str, answer: str) -> None:
+        """把本轮 user/assistant 纯文本对写入历史，并保留最近 MAX_HISTORY_MESSAGES 条（始终成对截断）。
+
+        注意：`self.history` 只保存最终 user 文本与 assistant 最终文本，从不保存中间 role="tool" 或带
+        tool_calls 的消息（中间工具上下文仅存在于 run_turn 局部变量 `messages`）。因此 `[-10:]` 切片
+        永远在 user 消息边界处成对截断，不会出现孤立 tool 消息触发 API 400 错误。
+        """
         self.history.append({"role": "user", "content": question})
         self.history.append({"role": "assistant", "content": answer})
         if len(self.history) > MAX_HISTORY_MESSAGES:
             self.history = self.history[-MAX_HISTORY_MESSAGES:]
+            # 若上限为奇数导致首条变成 assistant，则再丢弃这一条，保证 history 始终以 user 开头
+            if self.history and self.history[0].get("role") != "user":
+                self.history = self.history[1:]
