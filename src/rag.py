@@ -44,7 +44,38 @@ def build_index(
 
     store = VectorStore(index_dir / "vectors.npy", index_dir / "chunks.json")
     store.build(chunks)
+    clear_store_cache()
     return len(chunks)
+
+
+_STORE_CACHE: dict[tuple, VectorStore] = {}
+
+
+def clear_store_cache() -> None:
+    """清空内存中缓存的 VectorStore（建库或增量更新后调用）。"""
+    _STORE_CACHE.clear()
+
+
+def _load_store_cached(index_dir: Path) -> VectorStore:
+    """按索引文件 (路径, mtime_ns, size) 指纹缓存已加载的 VectorStore（含 BM25 倒排索引）。
+
+    避免 rag.retrieve / query / Agent 每次调用都重读几千行 JSON 并重建 BM25；
+    只要索引文件被重写（全量或增量更新），文件大小或 mtime 变化就会触发自动重载。
+    """
+    v_path = index_dir / "vectors.npy"
+    m_path = index_dir / "chunks.json"
+    if not v_path.exists() or not m_path.exists():
+        raise FileNotFoundError("本地索引不存在，请先运行 scripts/build_index.py 建库")
+    vs = v_path.stat()
+    ms = m_path.stat()
+    key = (str(v_path.resolve()), str(m_path.resolve()), vs.st_mtime_ns, vs.st_size, ms.st_mtime_ns, ms.st_size)
+    if key not in _STORE_CACHE:
+        if len(_STORE_CACHE) >= 4:
+            _STORE_CACHE.clear()
+        store = VectorStore(v_path, m_path)
+        store.load()
+        _STORE_CACHE[key] = store
+    return _STORE_CACHE[key]
 
 
 def retrieve(
@@ -55,11 +86,7 @@ def retrieve(
     """仅检索：返回与问题最相关的文本块列表（供 RAG 与 Agent 工具复用）。"""
     index_dir = Path(index_dir) if index_dir else config.INDEX_DIR
 
-    store = VectorStore(index_dir / "vectors.npy", index_dir / "chunks.json")
-    if not store.load():
-        raise FileNotFoundError(
-            "本地索引不存在，请先运行 scripts/build_index.py 建库"
-        )
+    store = _load_store_cached(index_dir)
     hits = store.search(question, k or config.TOP_K)
     if config.RELEVANCE_THRESHOLD > 0 and hits:
         best_dense = max(h["dense"] for h in hits)

@@ -30,43 +30,63 @@ def tokenize(text: str) -> list[str]:
 
 
 class BM25:
-    """极简 BM25：自实现，无外部依赖，适合中小规模本地知识库。"""
+    """自实现 BM25（倒排索引加速），无外部依赖。
+
+    打分公式与早期逐文档扫描版完全一致，但预建 postings（term -> [(doc_idx, tf), ...]），
+    查询时只遍历包含查询词命中的文档倒排表，避免“每个查询词扫全库 N 篇文档”的 O(|Q|*N) 退化。
+    """
 
     def __init__(self, corpus: list[str], k1: float = 1.5, b: float = 0.75) -> None:
-        self.corpus = [tokenize(t) for t in corpus]
         self.k1 = k1
         self.b = b
-        self.n = len(self.corpus)
-        self.doc_len = np.array([len(d) for d in self.corpus], dtype=np.float32)
-        self.avgdl = float(self.doc_len.mean()) if self.n else 0.0
-
+        self.n = len(corpus)
+        self.doc_len = np.zeros(self.n, dtype=np.float32)
+        self.postings: dict[str, list[tuple[int, int]]] = {}
         df: Counter = Counter()
-        for doc in self.corpus:
-            for term in set(doc):
+
+        # 按文档下标升序追加到 postings，保证查询累加顺序与原实现一致
+        for i, text in enumerate(corpus):
+            tokens = tokenize(text)
+            self.doc_len[i] = len(tokens)
+            tf_counter = Counter(tokens)
+            for term, tf in tf_counter.items():
+                self.postings.setdefault(term, []).append((i, tf))
+            for term in tf_counter:
                 df[term] += 1
+
+        self.avgdl = float(self.doc_len.mean()) if self.n else 0.0
         self.idf = {
             term: math.log(1.0 + (self.n - freq + 0.5) / (freq + 0.5))
             for term, freq in df.items()
         }
+        # 预计算每个倒排项的静态 BM25 权重因子（不含查询相关的 idf）与下标数组，
+        # 查询时用 NumPy 向量切片累加，避免 Python 循环里逐次 NumPy 标量索引（高频词帖表长时提速一个数量级）
+        avgdl = self.avgdl or 1.0
+        self._posting_arrays: dict[str, tuple[np.ndarray, np.ndarray]] = {}
+        for term, items in self.postings.items():
+            docs = np.fromiter((d for d, _ in items), dtype=np.intp, count=len(items))
+            tfs = np.fromiter((tf for _, tf in items), dtype=np.float64, count=len(items))
+            norms = tfs + k1 * (1.0 - b + b * self.doc_len[docs].astype(np.float64) / avgdl)
+            factors = (tfs * (k1 + 1.0)) / norms
+            self._posting_arrays[term] = (docs, factors)
 
     def scores(self, query: str) -> np.ndarray:
-        """返回 query 对语料中每篇文档的 BM25 分数。"""
+        """返回 query 对语料中每篇文档的 BM25 分数（向量化倒排累加，公式与逐文档实现一致）。"""
         query_terms = tokenize(query)
+        scores = np.zeros(self.n, dtype=np.float64)
         if not query_terms or self.n == 0:
-            return np.zeros(self.n, dtype=np.float32)
+            return scores.astype(np.float32)
 
-        scores = np.zeros(self.n, dtype=np.float32)
         for term in query_terms:
             idf = self.idf.get(term, 0.0)
             if idf == 0.0:
                 continue
-            for i, doc in enumerate(self.corpus):
-                tf = doc.count(term)
-                if tf == 0:
-                    continue
-                norm = tf + self.k1 * (1 - self.b + self.b * self.doc_len[i] / self.avgdl)
-                scores[i] += idf * (tf * (self.k1 + 1)) / norm
-        return scores
+            arr = self._posting_arrays.get(term)
+            if arr is None:
+                continue
+            docs, factors = arr
+            scores[docs] += idf * factors
+        return scores.astype(np.float32)
 
 
 def rrf_fuse(dense: np.ndarray, lexical: np.ndarray, k: int = 60) -> np.ndarray:
