@@ -1,0 +1,576 @@
+{
+  "milestone": "P1-2",
+  "status": "frozen_verified",
+  "created_at_local": "2026-12-24",
+  "base_git_commit": "92e3439007b7847409f4cecf7fe8c4864ef850a1",
+  "pre_registration": "docs/plans/p1.md §2",
+  "corpus_and_index_frozen_from_p1_1": {
+    "n_docs": 59,
+    "n_chunks": 6330,
+    "vector_dim": 512,
+    "chunk_size": 500,
+    "chunk_overlap": 80,
+    "embedding_model": "BAAI/bge-small-zh-v1.5",
+    "index_rebuilt_in_p1_2": false,
+    "note": "P1-2 未改变切块、清洗、向量模型或索引文件，与 P1-1 完全同一索引和同一冻结 120 题 questions.jsonl。"
+  },
+  "reranker_implementation": {
+    "library": "fastembed.rerank.cross_encoder.TextCrossEncoder (ONNX, 免 PyTorch)",
+    "model": "BAAI/bge-reranker-base",
+    "onnx_file_size_bytes": 1112459588,
+    "position_in_pipeline": "hybrid (dense+BM25 RRF) -> CANDIDATE_POOL(20) -> Cross-Encoder Rerank -> MMR(λ=0.7, 相关性项用 min-max 后的 rerank 分，多样性项仍用向量余弦) -> Top-4",
+    "rerank_order": "rerank_then_mmr",
+    "default_strategy": {
+      "RERANK_ENABLED": false,
+      "reason": "默认关闭以保证开箱零 1GB 额外模型下载、默认检索延迟维持在 ~20-30ms；需要精排时显式设 RERANK_ENABLED=1 或 --rerank。",
+      "RERANK_BATCH_SIZE": 1,
+      "RERANK_THREADS": 4,
+      "CITATION_ENABLED": true
+    },
+    "cpu_batch_threads_bench_20_candidates_ms": {
+      "zh_candidates_470_chars": {
+        "threads=4_bs=1": {
+          "times_ms": [
+            10222.5,
+            9697.5,
+            9323.1
+          ],
+          "median_ms": 9697.5
+        },
+        "threads=4_bs=4": {
+          "times_ms": [
+            11517.7,
+            14454.6,
+            16272.4
+          ],
+          "median_ms": 14454.6
+        },
+        "threads=4_bs=8": {
+          "median_ms": 15971.1
+        },
+        "threads=8_bs=4": {
+          "median_ms": 20146.0
+        },
+        "threads=None_bs=4": {
+          "median_ms": 13281.8
+        }
+      },
+      "en_candidates_460_chars": {
+        "threads=4_bs=1_median_ms": 4631.9
+      },
+      "conclusion": "中文块 token 数多导致 Cross-Encoder 延迟约为英文块 2 倍；threads=4、batch_size=1 最快且长尾最小，且 Cross-Encoder 逐对独立注意力使 batch_size 不改变排序语义。"
+    },
+    "download_incident_and_resolution": {
+      "issue_1_hf_mirror_quota": "hf-mirror 对大文件 onnx/model.onnx 触发 egress quota 警告且卡 0 字节；改用 HuggingFace 官方源 + 本机代理。",
+      "issue_2_xet_and_fastembed_074_bug": "huggingface_hub 1.8.0 默认 hf_xet 经代理在约 256MB 处读取超时，且 fastembed 0.7.4 _collect_file_metadata 用 file_path.name 匹配含目录的 repo_file.path，导致子目录 onnx/model.onnx 不写入校验元数据，snapshot_download 提前返回后报 onnx/model.onnx NoSuchFile。",
+      "fix": "设 HF_HUB_DISABLE_XET=1 并直接调用 huggingface_hub.hf_hub_download(filename='onnx/model.onnx') 断点续传落盘（HTTP 读取超时自动 resume 成功，238.4s 下完 1,112,459,588 字节），之后 TextCrossEncoder 本地加载正常。"
+    }
+  },
+  "retrieval_ab_fair_comparison": {
+    "protocol": "固定同一 6,330 chunks 索引、k=4、CANDIDATE_POOL=20、MMR_ENABLED=True(λ=0.7)、同冻结 questions.jsonl；对照臂 hybrid（RERANK off）与实验臂 hybrid + rerank 在同一进程同一配置下评测。",
+    "dev": {
+      "control_hybrid_same_session": {
+        "strategy_label": "hybrid",
+        "rerank_enabled": false,
+        "rerank_model": null,
+        "rerank_batch_size": null,
+        "rerank_threads": null,
+        "rerank_order": null,
+        "k": 4,
+        "split": "dev",
+        "n_questions": 71,
+        "n_in_domain": 61,
+        "n_ood": 10,
+        "hit@k": 0.8852459016393442,
+        "recall@k": 0.8852459016393442,
+        "mrr": 0.7855191256830601,
+        "latency_p50_ms": 30.833499999999958,
+        "latency_p95_ms": 44.9843999999997,
+        "config_snapshot": {
+          "MMR_ENABLED": true,
+          "MMR_LAMBDA": 0.7,
+          "CANDIDATE_POOL": 20,
+          "SIM_THRESHOLD": 0.0,
+          "EMBEDDING_LOCAL_MODEL": "BAAI/bge-small-zh-v1.5",
+          "RERANK_MODEL": "BAAI/bge-reranker-base",
+          "RERANK_BATCH_SIZE": 1,
+          "RERANK_THREADS": 4
+        }
+      },
+      "p1_1_frozen_hybrid_reference": {
+        "k": 4,
+        "split": "dev",
+        "strategy": "hybrid",
+        "n_questions": 71,
+        "n_in_domain": 61,
+        "n_ood": 10,
+        "hit@4": 0.8852,
+        "recall@4": 0.8852,
+        "mrr": 0.7855,
+        "latency_p50_ms": 20.79,
+        "latency_p95_ms": 30.34
+      },
+      "hybrid_plus_rerank": {
+        "strategy_label": "hybrid+rerank",
+        "rerank_enabled": true,
+        "rerank_model": "BAAI/bge-reranker-base",
+        "rerank_batch_size": 1,
+        "rerank_threads": 4,
+        "rerank_order": "rerank_then_mmr",
+        "k": 4,
+        "split": "dev",
+        "n_questions": 71,
+        "n_in_domain": 61,
+        "n_ood": 10,
+        "hit@k": 1.0,
+        "recall@k": 1.0,
+        "mrr": 0.9508196721311475,
+        "latency_p50_ms": 8400.805200000035,
+        "latency_p95_ms": 12750.581100000034,
+        "config_snapshot": {
+          "MMR_ENABLED": true,
+          "MMR_LAMBDA": 0.7,
+          "CANDIDATE_POOL": 20,
+          "SIM_THRESHOLD": 0.0,
+          "EMBEDDING_LOCAL_MODEL": "BAAI/bge-small-zh-v1.5",
+          "RERANK_MODEL": "BAAI/bge-reranker-base",
+          "RERANK_BATCH_SIZE": 1,
+          "RERANK_THREADS": 4
+        }
+      },
+      "diff_hit@k": 0.11475409836065575,
+      "diff_recall@k": 0.11475409836065575,
+      "diff_mrr": 0.16530054644808734,
+      "latency_multiplier_p50_vs_same_session": 272.4570742860865,
+      "newly_hit_ids": [
+        "q-0004",
+        "q-0028",
+        "q-0031",
+        "q-0050",
+        "q-0085",
+        "q-0092",
+        "q-0101"
+      ],
+      "newly_missed_ids": [],
+      "subgroups": {
+        "zh_questions": {
+          "n": 30,
+          "hit_hybrid": 0.9,
+          "hit_rerank": 1.0,
+          "mrr_hybrid": 0.7472222222222222,
+          "mrr_rerank": 0.9166666666666666
+        },
+        "en_questions": {
+          "n": 31,
+          "hit_hybrid": 0.8709677419354839,
+          "hit_rerank": 1.0,
+          "mrr_hybrid": 0.8225806451612904,
+          "mrr_rerank": 0.9838709677419355
+        },
+        "type_colloquial": {
+          "n": 18,
+          "hit_hybrid": 0.8888888888888888,
+          "hit_rerank": 1.0,
+          "mrr_hybrid": 0.8611111111111112,
+          "mrr_rerank": 0.9444444444444444
+        },
+        "type_single_hop": {
+          "n": 43,
+          "hit_hybrid": 0.8837209302325582,
+          "hit_rerank": 1.0,
+          "mrr_hybrid": 0.753875968992248,
+          "mrr_rerank": 0.9534883720930233
+        }
+      }
+    },
+    "test_frozen": {
+      "control_hybrid_same_session": {
+        "strategy_label": "hybrid",
+        "rerank_enabled": false,
+        "rerank_model": null,
+        "rerank_batch_size": null,
+        "rerank_threads": null,
+        "rerank_order": null,
+        "k": 4,
+        "split": "test",
+        "n_questions": 49,
+        "n_in_domain": 39,
+        "n_ood": 10,
+        "hit@k": 0.7948717948717948,
+        "recall@k": 0.782051282051282,
+        "mrr": 0.7136752136752137,
+        "latency_p50_ms": 26.66890000000066,
+        "latency_p95_ms": 37.33087999999965,
+        "config_snapshot": {
+          "MMR_ENABLED": true,
+          "MMR_LAMBDA": 0.7,
+          "CANDIDATE_POOL": 20,
+          "SIM_THRESHOLD": 0.0,
+          "EMBEDDING_LOCAL_MODEL": "BAAI/bge-small-zh-v1.5",
+          "RERANK_MODEL": "BAAI/bge-reranker-base",
+          "RERANK_BATCH_SIZE": 1,
+          "RERANK_THREADS": 4
+        }
+      },
+      "p1_1_frozen_hybrid_reference": {
+        "k": 4,
+        "split": "test",
+        "strategy": "hybrid",
+        "n_questions": 49,
+        "n_in_domain": 39,
+        "n_ood": 10,
+        "hit@4": 0.7949,
+        "recall@4": 0.7821,
+        "mrr": 0.7137,
+        "latency_p50_ms": 21.29,
+        "latency_p95_ms": 32.26
+      },
+      "hybrid_plus_rerank": {
+        "strategy_label": "hybrid+rerank",
+        "rerank_enabled": true,
+        "rerank_model": "BAAI/bge-reranker-base",
+        "rerank_batch_size": 1,
+        "rerank_threads": 4,
+        "rerank_order": "rerank_then_mmr",
+        "k": 4,
+        "split": "test",
+        "n_questions": 49,
+        "n_in_domain": 39,
+        "n_ood": 10,
+        "hit@k": 0.9743589743589743,
+        "recall@k": 0.9615384615384616,
+        "mrr": 0.9615384615384616,
+        "latency_p50_ms": 5609.258199999999,
+        "latency_p95_ms": 11389.102720000024,
+        "config_snapshot": {
+          "MMR_ENABLED": true,
+          "MMR_LAMBDA": 0.7,
+          "CANDIDATE_POOL": 20,
+          "SIM_THRESHOLD": 0.0,
+          "EMBEDDING_LOCAL_MODEL": "BAAI/bge-small-zh-v1.5",
+          "RERANK_MODEL": "BAAI/bge-reranker-base",
+          "RERANK_BATCH_SIZE": 1,
+          "RERANK_THREADS": 4
+        }
+      },
+      "diff_hit@k": 0.17948717948717952,
+      "diff_recall@k": 0.17948717948717952,
+      "diff_mrr": 0.24786324786324787,
+      "latency_multiplier_p50_vs_same_session": 210.32956739872512,
+      "newly_hit_ids": [
+        "q-0007",
+        "q-0025",
+        "q-0038",
+        "q-0070",
+        "q-0072",
+        "q-0089",
+        "q-0091"
+      ],
+      "newly_missed_ids": [],
+      "subgroups": {
+        "zh_questions": {
+          "n": 12,
+          "hit_hybrid": 0.75,
+          "hit_rerank": 1.0,
+          "mrr_hybrid": 0.7083333333333334,
+          "mrr_rerank": 0.9583333333333334
+        },
+        "en_questions": {
+          "n": 27,
+          "hit_hybrid": 0.8148148148148148,
+          "hit_rerank": 0.9629629629629629,
+          "mrr_hybrid": 0.7160493827160493,
+          "mrr_rerank": 0.9629629629629629
+        },
+        "type_colloquial": {
+          "n": 15,
+          "hit_hybrid": 0.7333333333333333,
+          "hit_rerank": 0.9333333333333333,
+          "mrr_hybrid": 0.6666666666666666,
+          "mrr_rerank": 0.9333333333333333
+        },
+        "type_multi_hop": {
+          "n": 2,
+          "hit_hybrid": 1.0,
+          "hit_rerank": 1.0,
+          "mrr_hybrid": 1.0,
+          "mrr_rerank": 1.0
+        },
+        "type_single_hop": {
+          "n": 22,
+          "hit_hybrid": 0.8181818181818182,
+          "hit_rerank": 1.0,
+          "mrr_hybrid": 0.7196969696969697,
+          "mrr_rerank": 0.9772727272727273
+        }
+      }
+    },
+    "evidence_chunk_reachability_29_new_test_questions": {
+      "n_new_test_in_domain": 29,
+      "hybrid_doc_hit_count": 24,
+      "hybrid_evidence_strict_count": 14,
+      "hybrid_evidence_prefix60_count": 14,
+      "rerank_doc_hit_count": 28,
+      "rerank_evidence_strict_count": 23,
+      "rerank_evidence_prefix60_count": 24,
+      "rerank_evidence_rank_hist_prefix60": {
+        "1": 21,
+        "2": 3
+      },
+      "note": "严格整句匹配=evidence_quote 去全部空白后完整出现在某一 Top-4 块内；前缀兼容匹配=完整匹配或前 60 个去空白字符匹配（缓解跨块截断），两者分别实算。",
+      "hybrid_evidence_strict_rate": 0.4827586206896552,
+      "rerank_evidence_strict_rate": 0.7931034482758621,
+      "rerank_evidence_prefix60_rate": 0.8275862068965517
+    },
+    "latency_caveat": "同进程对照臂 hybrid P50/P95 为 30.8/45.0ms (dev) 与 26.7/37.3ms (test)，比 P1-1 冻结基线 20.8/30.3ms 与 21.3/32.3ms 略高数毫秒（同机后台 API 评测轻量并发所致）；rerank 臂 P50/P95 达秒级（dev 8.40/12.75s、test 5.61/11.39s），比对照臂慢约 200~280 倍，毫秒级差异不影响延迟代价量级结论。"
+  },
+  "generation_and_judge_comparison_test": {
+    "common_protocol": "冻结 test 49 题（39 库内 + 10 OOD），生成与 judge 均为 deepseek-chat（temperature=0.2，reasoning_tokens=0），RELEVANCE_THRESHOLD=0.30，CITATION 与 Rerank 按各臂标注。",
+    "p1_1_pre_fix_baseline_legacy_judge_no_citation": {
+      "mode": "deepseek",
+      "llm_enabled": true,
+      "llm_model": "deepseek-chat",
+      "embedding_model": "BAAI/bge-small-zh-v1.5",
+      "retrieval_strategy": "hybrid",
+      "relevance_threshold": 0.3,
+      "judge_leakage_status": "pre_fix_with_context_leakage（旧口径把问题+参考资料+回答一起交给 judge，faithfulness 偏乐观，留待 P1-2 修复）",
+      "split": "test",
+      "n_questions": 49,
+      "n_in_domain": 39,
+      "n_ood": 10,
+      "keyword_coverage": 0.29487179487179493,
+      "refusal_rate": 1.0,
+      "ood_retrieval_empty_rate": 0.0,
+      "in_domain_false_refusal_rate": 0.23076923076923078,
+      "mean_gen_latency_s": 0.983673469387755,
+      "llm_judge_relevance": 4.153846153846154,
+      "llm_judge_faithfulness": 4.589743589743589,
+      "n_judged": 39,
+      "judged_scope": "split=test（39 库内 + 10 OOD），默认 hybrid 检索，RELEVANCE_THRESHOLD=0.30，judge 模型 deepseek-chat（n_judged=39）",
+      "false_refusal_attribution": {
+        "in_domain_refused_count": 9,
+        "in_domain_false_refusal_rate": 0.2308,
+        "from_hard_threshold_retrieval_empty": 0,
+        "from_llm_soft_refusal": 9,
+        "soft_refusal_with_target_doc_not_in_top4": 4,
+        "soft_refusal_with_target_doc_in_top4": 5,
+        "ood_hard_threshold_retrieval_empty_rate": 0.0,
+        "ood_llm_soft_refusal_count": 10
+      },
+      "evidence_reachability_diagnostic_new_test_29": {
+        "doc_level_hit_at_4": 0.8276,
+        "evidence_chunk_hit_at_4": 0.4828,
+        "gap_pp": 34.48,
+        "note": "文档级命中（期望来源文件名出现在 Top-4）远高于证据块级命中（含 evidence_quote 的具体 chunk 出现在 Top-4）。即使证据块进 Top-4（如 q-0062/q-0076 排第 1），固定 500 字符切块把句子从中间切开（块首为小写残句、缺实体上下文），叠加严格拒答 Prompt 也会触发软拒答。"
+      },
+      "subset_breakdown": {
+        "original_test_in_domain_10": {
+          "n": 10,
+          "keyword_coverage": 0.75,
+          "false_refusal_rate": 0.1,
+          "llm_judge_relevance": 4.7,
+          "llm_judge_faithfulness": 5.0
+        },
+        "new_test_in_domain_29_keyword_coverage_mean": 0.1379,
+        "new_test_in_domain_29_llm_judge_relevance_mean": 3.966,
+        "new_test_in_domain_29_false_refusal_count": 8
+      }
+    },
+    "run_c_judge_ablation_on_exact_same_old_answers": {
+      "description": "对 P1-1 前测的同一批 39 道库内旧回答，确定性重建上下文（49/49 sources 完全一致，format_context numbered=False 与旧版逐字节相同），分别重跑新 claim judge 与旧 legacy judge，隔离 judge 口径变化与采样噪声。",
+      "summary": {
+        "n_in_domain": 39,
+        "old_legacy_reported": {
+          "relevance": 4.153846153846154,
+          "faithfulness": 4.589743589743589
+        },
+        "fresh_legacy_same_answers": {
+          "n": 39,
+          "relevance": 4.128205128205129,
+          "faithfulness": 4.564102564102564
+        },
+        "new_claim_same_answers": {
+          "n": 39,
+          "relevance": 3.923076923076923,
+          "faithfulness": 4.8991461538461545,
+          "no_factual_claims_count": 7,
+          "mean_unsupported_claim_ratio_with_claims": 0.03072915625
+        }
+      },
+      "interpretation": "重跑 legacy judge 仅波动约 0.026 分（4.154->4.128、4.590->4.564），证明 LLM judge 本身随机性小。换 claim judge 后：relevance 从 4.13 降到 3.92（不再看着参考资料给离题/半拒答打高相关分）；faithfulness 均值反而升至 4.90，原因不是幻觉变少，而是 7 道纯拒答零事实主张按约定记 5.0，而有事实主张的样本未支撑主张比例仅 3.07%。说明 P1-1 系统主要瓶颈是召回与拒答，不是编造事实。"
+    },
+    "run_a_hybrid_no_rerank_citations_on_claim_judge": {
+      "summary": {
+        "mode": "deepseek",
+        "llm_enabled": true,
+        "llm_model": "deepseek-chat",
+        "embedding_model": "BAAI/bge-small-zh-v1.5",
+        "retrieval_strategy": "hybrid",
+        "rerank_enabled": false,
+        "rerank_model": null,
+        "citation_enabled": true,
+        "relevance_threshold": 0.3,
+        "judge_mode": "claim",
+        "judge_leakage_status": "fixed_claim_level_no_context_leakage（faithfulness 仅输入参考资料+模型回答，按未支撑主张比例计算；relevance 仅输入问题+回答，不含参考资料；引用定位独立）",
+        "split": "test",
+        "n_questions": 49,
+        "n_in_domain": 39,
+        "n_ood": 10,
+        "keyword_coverage": 0.28632478632478636,
+        "refusal_rate": 1.0,
+        "ood_retrieval_empty_rate": 0.0,
+        "in_domain_false_refusal_rate": 0.23076923076923078,
+        "mean_gen_latency_s": 0.8789795918367348,
+        "in_domain_citation_valid_rate": 0.9743589743589743,
+        "in_domain_nonrefusal_citation_valid_rate": 0.9666666666666667,
+        "in_domain_nonrefusal_citation_presence_rate": 1.0,
+        "ood_citation_presence_rate": 0.0,
+        "n_judged": 39,
+        "llm_judge_relevance": 4.17948717948718,
+        "llm_judge_faithfulness": 4.9743589743589745,
+        "no_factual_claims_count": 5,
+        "no_factual_claims_rate": 0.1282051282051282,
+        "mean_unsupported_claim_ratio_with_claims": 0.007352941176470588,
+        "audit_csv_filename": "p1_2_gen_hybrid_cite_claim_audit.csv",
+        "effective_answer_rate_rel_ge4_and_not_refused": 0.7692307692307693,
+        "_derived_from_review_jsonl_note": "Run A 原始评测运行早于该汇总字段加入；此处从同一批 p1_2_gen_hybrid_cite_claim_review.jsonl 逐题 rel/faith/refused 确定性计算补齐（未重跑生成或 judge）。"
+      },
+      "refusal_ids_in_domain": [
+        "q-0025",
+        "q-0038",
+        "q-0060",
+        "q-0071",
+        "q-0072",
+        "q-0076",
+        "q-0081",
+        "q-0089",
+        "q-0091"
+      ],
+      "citation_parser_fix_offline_recheck": {
+        "note": "Run A 原始模型回答完全不变；仅用修复后的 parse_cited_ids 离线重算引用校验与片段映射，并补充拒答/相关性交叉口径。",
+        "citation_before_parser_fix": {
+          "in_domain_citation_valid_rate": 0.9743589743589743,
+          "in_domain_nonrefusal_citation_valid_rate": 0.9666666666666667,
+          "false_positive_case": "q-0047 answer echoed 文献[67] from question, parser treated [67] as context citation out of range"
+        },
+        "citation_after_parser_fix": {
+          "in_domain_citation_valid_rate": 1.0,
+          "in_domain_nonrefusal_citation_valid_rate": 1.0,
+          "in_domain_nonrefusal_citation_presence_rate": 1.0,
+          "invalid_rows": []
+        },
+        "refusal_decomposition_in_domain": {
+          "n_in_domain": 39,
+          "refusal_detected_count": 9,
+          "pure_refusal_no_citation_count": 5,
+          "pure_refusal_ids": [
+            "q-0071",
+            "q-0072",
+            "q-0076",
+            "q-0081",
+            "q-0091"
+          ],
+          "partial_refusal_with_citation_count": 4,
+          "partial_refusal_ids": [
+            "q-0025",
+            "q-0038",
+            "q-0060",
+            "q-0089"
+          ]
+        },
+        "effective_answer_rate_rel_ge4_and_not_refused": 0.7692307692307693,
+        "rel_ge4_count": 31,
+        "mean_faithfulness_on_claim_bearing_samples": 4.970588235294118,
+        "n_claim_bearing_samples": 34
+      }
+    },
+    "run_b_hybrid_plus_rerank_citations_on_claim_judge": {
+      "summary": {
+        "mode": "deepseek",
+        "llm_enabled": true,
+        "llm_model": "deepseek-chat",
+        "embedding_model": "BAAI/bge-small-zh-v1.5",
+        "retrieval_strategy": "hybrid",
+        "rerank_enabled": true,
+        "rerank_model": "BAAI/bge-reranker-base",
+        "citation_enabled": true,
+        "relevance_threshold": 0.3,
+        "judge_mode": "claim",
+        "judge_leakage_status": "fixed_claim_level_no_context_leakage（faithfulness 仅输入参考资料+模型回答，按未支撑主张比例计算；relevance 仅输入问题+回答，不含参考资料；引用定位独立）",
+        "split": "test",
+        "n_questions": 49,
+        "n_in_domain": 39,
+        "n_ood": 10,
+        "keyword_coverage": 0.3675213675213676,
+        "refusal_rate": 1.0,
+        "ood_retrieval_empty_rate": 0.0,
+        "in_domain_false_refusal_rate": 0.02564102564102564,
+        "mean_gen_latency_s": 8.348775510204083,
+        "in_domain_citation_valid_rate": 1.0,
+        "in_domain_nonrefusal_citation_valid_rate": 1.0,
+        "in_domain_nonrefusal_citation_presence_rate": 1.0,
+        "ood_citation_presence_rate": 0.0,
+        "n_judged": 39,
+        "llm_judge_relevance": 4.769230769230769,
+        "llm_judge_faithfulness": 5.0,
+        "no_factual_claims_count": 1,
+        "no_factual_claims_rate": 0.02564102564102564,
+        "mean_unsupported_claim_ratio_with_claims": 0.0,
+        "mean_faithfulness_on_claim_bearing_samples": 5.0,
+        "effective_answer_rate_rel_ge4_and_not_refused": 0.9743589743589743,
+        "in_domain_pure_refusal_no_citation_rate": 0.02564102564102564,
+        "in_domain_partial_refusal_with_citation_rate": 0.0,
+        "audit_csv_filename": "p1_2_gen_rerank_cite_claim_audit.csv"
+      },
+      "refusal_ids_in_domain": [
+        "q-0081"
+      ]
+    },
+    "causal_chain_summary": {
+      "false_refusal_rate": "P1-1 前测 9/39 (23.08%) -> Run A (hybrid+引用+新judge) 9/39 (23.08%) -> Run B (hybrid+rerank+引用+新judge) 1/39 (2.56%)。",
+      "ood_refusal_rate": "三臂均 1.000 (10/10)，开启 Rerank 未破坏 OOD 拒答（OOD 拒答仍由 LLM 软拒答承担，硬阈值 ood_retrieval_empty_rate 仍为 0.0，留待 P1-3 标定）。",
+      "old_vs_new_refusal_ids": {
+        "p1_1_refused_ids": [
+          "q-0025",
+          "q-0062",
+          "q-0071",
+          "q-0072",
+          "q-0076",
+          "q-0081",
+          "q-0089",
+          "q-0091",
+          "q-0098"
+        ],
+        "run_a_fixed_vs_p1_1": [
+          "q-0062",
+          "q-0098"
+        ],
+        "run_a_newly_refused_vs_p1_1": [
+          "q-0038",
+          "q-0060"
+        ],
+        "run_b_remaining_refused_ids": [
+          "q-0081"
+        ]
+      },
+      "effective_answer_rate_same_claim_judge": "Run A = 0.7692 -> Run B = 0.9744（同一 claim judge、同一引用 Prompt，仅检索臂变化，净提升 +20.51pp）。",
+      "latency_cost": "单题端到端（检索+生成，不含 judge）均值：P1-1 前测约 0.98s -> Run A 约 0.88s -> Run B 约 8.35s（其中 Run B 首题含冷启动初始化 25.7s；检索精排 CPU 推理是绝对主导耗时）。",
+      "keyword_coverage_caveat": "0.295 (P1-1) -> 0.286 (Run A) -> 0.368 (Run B)：虽有提升但绝对值仍受“英文关键词 vs 固定中文回答 Prompt”与 PDF 断词（如 back- door）严重压低，不能当作语义正确率使用。"
+    }
+  },
+  "human_audit": {
+    "csv": "experiments/p1_2_human_audit.csv",
+    "report_md": "experiments/p1_2_manual_audit.md",
+    "blank_template_rows_count": 49,
+    "reviewed_example_rows_count": 16,
+    "reviewer_disclosure": "样例行为 AI 助手对照已落盘的引用原文片段逐条审阅（维护者授权辅助核查，非人类盲标）；CSV 主体 49 条模板行人工判定列全部留空供维护者本人复核。",
+    "verdict_counts": {
+      "supported": 16
+    },
+    "consistency_summary": "16/16 审阅样例的真实上下文引用编号均合法且指向正确片段；16/16 在事实支撑（faithfulness）维度与模型 claim judge 一致（含 2 条纯拒答零主张约定样本，需注意区分“没编造”与“答对了”）；relevance judge 的 rel=2/3 准确识别出纯拒答与半拒答。"
+  },
+  "unit_tests": {
+    "passed": 49,
+    "note": "全部外部模型（嵌入、Cross-Encoder、LLM judge）均用内存桩替换，pytest 不联网不下载模型。"
+  }
+}
