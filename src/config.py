@@ -118,8 +118,10 @@ MMR_ENABLED = os.getenv("MMR_ENABLED", "1") == "1"
 MMR_LAMBDA = float(os.getenv("MMR_LAMBDA", "0.7"))
 CANDIDATE_POOL = int(os.getenv("CANDIDATE_POOL", "20"))
 
-# 无相关内容判定：返回结果中最大稠密余弦低于该阈值时判定为未命中，走拒答
-RELEVANCE_THRESHOLD = float(os.getenv("RELEVANCE_THRESHOLD", "0.30"))
+# 第二层拒答阈值（作用于 src/rag.py retrieve 最终 Top-K 的最大 dense 余弦，严格 < 才拒答）：
+# 0.52 由 dev（61 库内 + 10 OOD）在预注册网格 0.10~0.70 步长 0.02 上按最大 Youden J 选出（J=0.9836，唯一峰值无平局）；
+# 第一层候选过滤阈值 SIM_THRESHOLD 在 src/vectorstore.py 生效（全过滤回退 CANDIDATE_POOL，不直接拒答）。
+RELEVANCE_THRESHOLD = float(os.getenv("RELEVANCE_THRESHOLD", "0.52"))
 
 # ===== Cross-Encoder Reranker（P1-2）=====
 # 默认策略：RERANK_ENABLED 默认关闭（0），原因是 bge-reranker-base ONNX 权重约 1GB，
