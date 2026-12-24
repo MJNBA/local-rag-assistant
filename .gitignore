@@ -19,6 +19,9 @@ data/index/*
 data/uploads/*
 !data/uploads/.gitkeep
 
+# ANN 压测池本地向量/索引缓存（可用 scripts/bench_ann.py 重建，不入库）
+data/ann_bench/*
+
 # 本地评测运行产物（保留 README 与各里程碑冻结 baseline*.json 作为基线）
 experiments/*
 !experiments/README.md

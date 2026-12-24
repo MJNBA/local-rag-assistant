@@ -5,6 +5,8 @@
 按段落 / 换行 / 中文标点等分隔符递归切分，保证每块不超过 chunk_size，
 相邻块之间保留 chunk_overlap 重叠，避免关键信息被切断。
 """
+from __future__ import annotations
+
 from dataclasses import dataclass
 
 from langchain_text_splitters import RecursiveCharacterTextSplitter
@@ -24,11 +26,15 @@ class Chunk:
     origin: str = ""
 
 
-def split_documents(documents: list[Document]) -> list[Chunk]:
-    """把 Document 列表切成 Chunk 列表。"""
+def split_documents(
+    documents: list[Document],
+    chunk_size: int | None = None,
+    chunk_overlap: int | None = None,
+) -> list[Chunk]:
+    """把 Document 列表切成 Chunk 列表（默认使用 config.CHUNK_SIZE / CHUNK_OVERLAP）。"""
     splitter = RecursiveCharacterTextSplitter(
-        chunk_size=config.CHUNK_SIZE,
-        chunk_overlap=config.CHUNK_OVERLAP,
+        chunk_size=config.CHUNK_SIZE if chunk_size is None else chunk_size,
+        chunk_overlap=config.CHUNK_OVERLAP if chunk_overlap is None else chunk_overlap,
         separators=["\n\n", "\n", "。", "！", "？", "；", ".", " ", ""],
     )
     chunks: list[Chunk] = []

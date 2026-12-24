@@ -1,0 +1,9 @@
+# ================= 可选实验/压测依赖（非主程序运行必需） =================
+# 仅在运行万级 ANN 压测（scripts/bench_ann.py）时需要：
+# - 锁版本原因：本仓库目标环境为 Windows + Python 3.9 + numpy 1.26.x；
+#   faiss-cpu==1.9.0.post1 提供官方 cp39-cp39-win_amd64 预编译轮子，声明依赖 numpy>=1.25,<3.0，
+#   与 numpy 1.26.4 实测兼容（更高版本如 1.11+ 逐步要求 numpy 2.x 或更高 Python 版本）。
+# - 安装方式：
+#     .venv\Scripts\python.exe -m pip install -r requirements-optional.txt
+# - 不安装该可选依赖时主程序与 pytest（除需 faiss 的可选测试会自动 skip 外）完全正常运行。
+faiss-cpu==1.9.0.post1
