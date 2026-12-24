@@ -192,11 +192,11 @@ def test_llm_usage_accumulation_and_signature(monkeypatch):
     payloads = [
         _FakeResp(200, {
             "choices": [{"message": {"role": "assistant", "content": "你好"}}],
-            "usage": {"prompt_tokens": 100, "completion_tokens": 20, "total_tokens": 120},
+            "usage": {"prompt_tokens": 100, "completion_tokens": 20, "total_tokens": 120, "prompt_cache_hit_tokens": 80, "prompt_cache_miss_tokens": 20},
         }),
         _FakeResp(200, {
             "choices": [{"message": {"role": "assistant", "content": "", "tool_calls": [{"id": "c1", "type": "function", "function": {"name": "current_time", "arguments": "{}"}}]}}],
-            "usage": {"prompt_tokens": 50, "completion_tokens": 10, "total_tokens": 60},
+            "usage": {"prompt_tokens": 50, "completion_tokens": 10, "total_tokens": 60, "prompt_cache_hit_tokens": 0, "prompt_cache_miss_tokens": 50},
         }),
         _FakeResp(200, {
             "choices": [{"message": {"role": "assistant", "content": "无usage返回"}}],
@@ -217,6 +217,8 @@ def test_llm_usage_accumulation_and_signature(monkeypatch):
     assert llm.total_usage["completion_tokens"] == 30
     assert llm.total_usage["total_tokens"] == 180
     assert llm.total_usage["requests"] == 3
+    assert llm.total_usage["prompt_cache_hit_tokens"] == 80
+    assert llm.total_usage["prompt_cache_miss_tokens"] == 70
 
     monkeypatch.setattr(llm_mod.requests, "post", lambda *a, **kw: _FakeResp(402, {"error": {"message": "Insufficient Balance"}}))
     with pytest.raises(RuntimeError, match="402"):

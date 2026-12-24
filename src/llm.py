@@ -49,6 +49,8 @@ class OpenAICompatLLM:
             "total_tokens": 0,
             "requests": 0,
             "failed_requests": 0,
+            "prompt_cache_hit_tokens": 0,
+            "prompt_cache_miss_tokens": 0,
         }
         self.last_usage: dict | None = None
 
@@ -60,6 +62,10 @@ class OpenAICompatLLM:
                 val = usage.get(key)
                 if isinstance(val, (int, float)):
                     self.total_usage[key] += int(val)
+            for ckey in ("prompt_cache_hit_tokens", "prompt_cache_miss_tokens"):
+                cval = usage.get(ckey)
+                if isinstance(cval, (int, float)):
+                    self.total_usage[ckey] += int(cval)
         else:
             self.last_usage = None
 
