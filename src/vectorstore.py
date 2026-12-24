@@ -85,11 +85,23 @@ class VectorStore:
     def is_loaded(self) -> bool:
         return self.vectors is not None
 
-    def search(self, query: str, k: int | None = None) -> list[dict]:
-        """检索与 query 最相关的 k 个文本块（支持混合检索 + 阈值 + MMR）。"""
+    def search(
+        self,
+        query: str,
+        k: int | None = None,
+        use_rerank: bool | None = None,
+    ) -> list[dict]:
+        """检索与 query 最相关的 k 个文本块（支持混合检索 + 可选 Rerank + 阈值 + MMR）。
+
+        Reranker 顺序（固定）：候选召回（RRF 排序取 CANDIDATE_POOL）→ Cross-Encoder Rerank → MMR。
+        - 对照臂（use_rerank=False 或默认 RERANK_ENABLED=False）：与 P1-1 完全一致；
+        - `score` 始终保留原召回/RRF 融合分数，`dense` 始终保留稠密余弦相似度（供 RELEVANCE_THRESHOLD 使用），
+          `rerank_score` 在开启 Rerank 时为 Cross-Encoder 原始分数、未开启时为 None，兼容下游字段读取。
+        """
         if not self.is_loaded:
             raise RuntimeError("向量库尚未加载")
         k = k or config.TOP_K
+        rerank_flag = config.RERANK_ENABLED if use_rerank is None else bool(use_rerank)
 
         embedder = get_embedder()
         query_vector = embedder.embed_query(query).astype(np.float32)
@@ -119,14 +131,32 @@ class VectorStore:
             candidates = [int(i) for i in np.argsort(-scores)[: config.CANDIDATE_POOL]]
         candidates = candidates[: config.CANDIDATE_POOL]
 
+        # 精排分数视图：不开 Rerank 时就是原 scores；开 Rerank 时仅在候选池位置覆写为 rerank 分数
+        rank_scores = scores
+        rerank_score_map: dict[int, float] = {}
+        if rerank_flag and candidates:
+            from .rerank import get_reranker
+
+            reranker = get_reranker(config.RERANK_MODEL)
+            doc_texts = [self.chunks[idx]["text"] for idx in candidates]
+            r_values = reranker.score(query, doc_texts)
+            rank_scores = np.asarray(scores, dtype=np.float64).copy()
+            for idx, rv in zip(candidates, r_values):
+                rerank_score_map[idx] = float(rv)
+                rank_scores[idx] = float(rv)
+
+        # 固定先 Rerank 后 MMR：MMR 的 relevance 项使用 rank_scores（即精排分），diversity 项仍用向量余弦
         if config.MMR_ENABLED and len(candidates) > k:
             selected = mmr_select(
                 candidates,
                 self.vectors,
-                scores,
+                rank_scores,
                 lambda_=config.MMR_LAMBDA,
                 top_k=k,
             )
+        elif rerank_flag:
+            # 不开 MMR 时，Rerank 臂按精排分降序直接取 top-k（稳定排序保证同分不乱序）
+            selected = sorted(candidates, key=lambda i: -rank_scores[i])[:k]
         else:
             selected = candidates[:k]
 
@@ -134,6 +164,7 @@ class VectorStore:
             {
                 "score": float(scores[idx]),
                 "dense": float(dense[idx]),
+                "rerank_score": rerank_score_map.get(idx),
                 "chunk": self.chunks[idx],
             }
             for idx in selected

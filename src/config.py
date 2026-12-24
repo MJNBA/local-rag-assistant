@@ -121,6 +121,24 @@ CANDIDATE_POOL = int(os.getenv("CANDIDATE_POOL", "20"))
 # 无相关内容判定：返回结果中最大稠密余弦低于该阈值时判定为未命中，走拒答
 RELEVANCE_THRESHOLD = float(os.getenv("RELEVANCE_THRESHOLD", "0.30"))
 
+# ===== Cross-Encoder Reranker（P1-2）=====
+# 默认策略：RERANK_ENABLED 默认关闭（0），原因是 bge-reranker-base ONNX 权重约 1GB，
+# 首次开启需额外下载且 CPU 交叉编码精排增加显著端到端延迟；保持默认零额外模型下载可复现 P1-1 基线。
+# 开启方式：设环境变量 RERANK_ENABLED=1，或代码调用 store.search(q, use_rerank=True) / retrieve(q, use_rerank=True)。
+# 固定精排顺序：先对 CANDIDATE_POOL 候选池做 Cross-Encoder Rerank，再按 rerank 分数做 MMR（先 Rerank 后 MMR）。
+RERANK_ENABLED = os.getenv("RERANK_ENABLED", "0") == "1"
+RERANK_MODEL = os.getenv("RERANK_MODEL", "BAAI/bge-reranker-base").strip()
+# CPU 实测（2026-12-24，本机 20 候选）：batch_size=1 + threads=4 最快且最稳
+#（中文候选约 9.7s/20 候选，优于 batch=4 的 ~14.5s 与默认全核线程的 ~13.3~20s 长尾）；
+# Cross-Encoder 每对 (query, doc) 独立注意力计算，批大小不改变排序数学逻辑。
+RERANK_BATCH_SIZE = int(os.getenv("RERANK_BATCH_SIZE", "1"))
+RERANK_THREADS = int(os.getenv("RERANK_THREADS", "4"))
+
+# ===== 答案引用片段定位（P1-2）=====
+# 默认开启：要求模型为关键论断标注 [1]、[2] 引用并做代码层合法性校验与片段映射；
+# 设为 CITATION_ENABLED=0 时恢复 P1-1 无引用 Prompt 与上下文格式，完全向后兼容。
+CITATION_ENABLED = os.getenv("CITATION_ENABLED", "1") == "1"
+
 # 确保目录存在，避免首次运行报“目录不存在”
 for _d in (DATA_DIR, DOCS_DIR, UPLOAD_DIR, INDEX_DIR):
     _d.mkdir(parents=True, exist_ok=True)
