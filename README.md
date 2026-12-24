@@ -1,8 +1,8 @@
 # 本地知识库 RAG 助手（Local RAG Assistant）
 
-一个**可本地离线跑通、具备企业级评测与工程化纪律**的检索增强生成（RAG）问答系统：支持本地 BGE 向量与混合检索（BM25 倒排 + 稠密向量 + RRF）、可选 Cross-Encoder 精排（Rerank）与 MMR 多样性重排、按源文档 SHA256 的增量索引维护与原子落盘、经 dev 标定的双层拒答阈值、可校验的编号引用定位、DeepSeek / 阿里云百炼对话、原生 Function Calling 轻量 Agent 与多轮对话，内置 Streamlit 可视化界面、120 题冻结评测集、去泄漏的 claim 级 LLM-as-Judge 与 pytest 测试。零 API Key 也可通过「离线回显」完成「加载 → 清洗 → 切块 → 向量化 → 检索 → 生成」全链路验证。
+一个**可本地离线跑通、具备企业级评测与工程化纪律**的检索增强生成（RAG）问答系统：支持本地 BGE 向量与混合检索（BM25 倒排 + 稠密向量 + RRF）、可选 Cross-Encoder 精排（Rerank）与 MMR 多样性重排、按源文档 SHA256 的增量索引维护与原子落盘、经 dev 标定的双层拒答阈值、可校验的编号引用定位、DeepSeek / 阿里云百炼对话、原生 Function Calling 轻量 Agent 与多轮对话，内置 Streamlit 可视化界面、120 题检索/生成冻结评测集、36 题 Agent 端到端 Function Calling 评测集、11,137 真实块 FAISS vs NumPy ANN 压测工具、去泄漏的 claim 级 LLM-as-Judge 与 pytest 测试。零 API Key 也可通过「离线回显」完成「加载 → 清洗 → 切块 → 向量化 → 检索 → 生成」全链路验证。
 
-![Python](https://img.shields.io/badge/Python-3.9+-blue) ![License](https://img.shields.io/badge/License-MIT-green) ![Tests](https://img.shields.io/badge/Tests-59%20passed-brightgreen)
+![Python](https://img.shields.io/badge/Python-3.9+-blue) ![License](https://img.shields.io/badge/License-MIT-green) ![Tests](https://img.shields.io/badge/Tests-79%20passed-brightgreen)
 
 > **当前规模与基线（`experiments/baseline_p1_2.json`，语料与索引同 `baseline_p1_1.json`）**：59 篇文档（19 篇中文 RAG/Agent 教程 + 40 篇安全/机器学习原版论文）、**6,330 个文本块**、**120 题冻结评测集**（dev 71 / test 49，各含 10 道库外拒答题）。
 > 基础混合检索（hybrid）相比纯稠密（dense）的 Hit@4 提升 **+18.03pp（dev）/ +12.82pp（test）**；可选 Cross-Encoder Rerank 进一步把冻结 test 库内 Hit@4 从 **0.795 提升至 0.974（+17.95pp）**，使库内误拒率从 **23.08% 降至 2.56%** 且 OOD 拒答率保持 **100%**——代价是 CPU 精排延迟从约 27 ms 升至约 5.6 s（P50），因此**默认关闭 Rerank，由使用者按需开启**。所有指标、延迟代价、裁判口径变化与剩余失效案例均完整公开。
@@ -56,7 +56,10 @@ flowchart LR
   - 120 题冻结评测集（100 库内 + 20 库外），固定 `dev` / `test` 划分与 SHA256 清单（`data/eval/split_manifest.json`），锁定 `tuning_allowed_split="dev"`；
   - 新入库的 40 篇外部论文按固定随机种子 20/20 隔离分给 dev/test（文档级零交叉），避免同源内容泄漏；原 46 题保持原划分不动并用规范哈希锁定；
   - 指标覆盖检索（Hit@4、Recall@4、MRR、P50/P95 延迟）与端到端生成（拒答率、库内纯误拒/半拒答细分、硬阈值拦截率、关键词覆盖率、引用合法性、claim 级 judge 与有效回答率），支持逐题 JSONL 落盘与可填写的抽检 CSV 导出。
-- **轻量 Agent 与多轮对话**：DeepSeek 原生 Tool Calling（`tools` + `tool_calls` 循环，最多 4 步），内置知识库检索 `search_knowledge_base`、安全算术 `calculator`（AST 白名单解析，禁 `eval`）与 `current_time`；对话历史仅保留最近 10 条消息防止上下文无限膨胀。
+- **轻量 Agent 与多轮对话（含真实 E2E 评测）**：DeepSeek 原生 Tool Calling（`tools` + `tool_calls` 循环，最多 4 步），内置知识库检索 `search_knowledge_base`、安全算术 `calculator`（AST 白名单解析，限制长度与指数，禁 `eval`）与 `current_time`；
+  - **可审计轨迹与异常兜底**：每次工具调用记录 `tool`、`args`（参数摘要，单值截断至 120 字符）、`args_parse_ok`、`ok`、`result_preview`（前 80 字符）；工具内部异常（如索引缺失、表达式非法）由 `_execute_tool_safe` 捕获并以 `错误：...` 文本回传模型，不会直接崩溃中断整轮对话；
+  - **有界且不破坏协议的历史**：跨轮 `self.history` 只保存 `user`/`assistant` 最终文本对（不把 `tool` 消息或中间 `tool_calls` 写入跨轮历史，因此滑动截断永远不会切断 API 要求的 tool 配对），上限 `MAX_HISTORY_MESSAGES=10` 条并保证首条为 `user`；
+  - **会话级 token 用量统计**：每个 `Agent` 在 `__init__` 中复用同一个 `self.llm` 客户端实例，`total_usage` 累计 `prompt_tokens`/`completion_tokens`/`total_tokens`、缓存命中与未命中 token（`prompt_cache_hit_tokens`/`prompt_cache_miss_tokens`）及请求/失败次数，不改变 `chat`/`chat_with_tools` 原有返回签名。
 - **多模式可插拔**：LLM 支持 DeepSeek（默认 `deepseek-chat`）/ 百炼 qwen / 离线回显；Embedding 支持本地 BGE ONNX（默认）/ 百炼 / 离线哈希。
 - **可演示界面与工程规范**：Streamlit 支持上传文档、重建索引、多轮对话与展示检索片段/工具轨迹；pytest 单测 + MIT License + `.env.example`。
 
@@ -138,6 +141,8 @@ local-rag-assistant/
 ├── scripts/
 │   ├── build_index.py              # 建库入口（--incremental 按源文档 SHA 增量更新 / 指纹不符自动回退）
 │   ├── bench_incremental.py        # 真实语料增量压测（在临时副本上跑，硬校验与全量一致且不触碰原库）
+│   ├── bench_ann.py                # 万级真实块 ANN 压测（NumPy 暴力 vs FAISS FlatIP / IVFFlat，--pool-only / --rebuild-pool）
+│   ├── eval_agent.py               # Agent 端到端 Function Calling 评测（支持 --env-file、--run-tag、逐题原子写审计 JSONL）
 │   ├── tune_threshold.py           # 拒答阈值 dev 网格扫描（代码层强制 dev，拒绝 test 调参）
 │   ├── eval_threshold.py           # 阈值单点复核（对 dev 选定阈值在 test 跑一次报告，不选参）
 │   ├── ask.py                      # 命令行提问
@@ -146,36 +151,39 @@ local-rag-assistant/
 │   └── eval_rag.py                 # 端到端生成评测（--rerank / --citations / --judge-mode / --csv-out）
 ├── src/
 │   ├── config.py                   # 环境变量与运行配置
-│   ├── loader.py                   # 文档加载（.txt / .md / .pdf）
+│   ├── loader.py                   # 文档加载（.txt / .md / .pdf，PDF 用 pypdf）
 │   ├── cleaner.py                  # 清洗与精确前缀剪枝去重
-│   ├── splitter.py                 # 文本分块
+│   ├── splitter.py                 # 文本分块（默认读 config 500/80，可选 chunk_size/chunk_overlap 参数）
 │   ├── embeddings.py               # 本地 BGE（可控 batch_size）/ 百炼 / 哈希向量
 │   ├── rerank.py                   # Cross-Encoder Reranker（fastembed ONNX，惰性加载与缓存）
 │   ├── retrieval.py                # BM25 倒排向量化 / RRF / 阈值 / MMR
 │   ├── vectorstore.py              # 向量、混合与精排检索（第一层 SIM_THRESHOLD 预筛与全过滤回退）
+│   ├── ann.py                      # ANN 压测池构建/缓存校验、查询采样、FAISS 读写异常封装与 Recall/延迟测量
 │   ├── incremental.py              # manifest 管理、按源文档 SHA 增量更新与原子写盘
 │   ├── thresholds.py               # 阈值离线曲线扫描、Youden J 精确平局比较与 dev 防泄漏保护
 │   ├── citations.py                # 引用上下文编号、合法性校验与片段映射
 │   ├── judge.py                    # 去泄漏 Claim 级 LLM-as-Judge 与抽检 CSV 导出
 │   ├── metrics.py                  # 检索与生成评测指标
-│   ├── llm.py                      # OpenAI 兼容接口 / 离线回显（含带引用 Prompt）
-│   ├── agent.py                    # 原生 Function Calling Agent（AST 计算器 + 历史上限）
+│   ├── llm.py                      # OpenAI 兼容接口 / 离线回显（含 token usage 与缓存命中累计）
+│   ├── agent.py                    # 原生 Function Calling Agent（AST 计算器 + trace args + 异常兜底 + 有界历史）
 │   └── rag.py                      # 管线编排（query_detail / retrieve / 带文件指纹的索引缓存）
 ├── data/
 │   ├── documents/                  # 59 篇语料（19 .md 教程 + 40 .txt 论文提取文本 + SOURCES.json）
 │   ├── uploads/                    # 运行时上传文档（不入库）
-│   ├── index/                      # 本地索引二进制（不入库，可一键重建）
+│   ├── index/                      # 本地索引二进制与 manifest（不入库，可一键重建）
+│   ├── ann_bench/                  # ANN 压测池向量与索引缓存（本地不入库，bench_ann.py 自动构建）
 │   └── eval/
-│       ├── questions.jsonl         # 120 题冻结评测集
+│       ├── questions.jsonl         # 120 题冻结检索/生成评测集
+│       ├── agent_tasks.jsonl       # 36 题 Agent 端到端评测任务集（含 gold 溯源引文，仅审计用、不送入模型）
 │       ├── split_manifest.json     # 划分清单、哈希锁、随机种子与来源溯源
 │       └── question_evidence.jsonl # 逐题证据引文（仅审计用，评测代码不读取）
-├── tests/                          # pytest 测试（59 项，外部模型与网络全部隔离）
+├── tests/                          # pytest 测试（79 项，外部模型与网络全部隔离）
 ├── experiments/                    # 冻结基线 JSON、抽检报告/CSV 与实验说明
-├── docs/plans/p1.md                # 评测与改进预注册方案（含语料来源变更留痕）
+├── docs/plans/p1.md                # 评测与改进预注册方案（含规则冻结锁与实施后留痕）
 ├── requirements.txt
 ├── requirements-dev.txt
+├── requirements-optional.txt       # 可选压测依赖（faiss-cpu 锁定版本，仅 ANN 对比需要）
 └── .env.example
-```
 
 ## 语料来源与可复现性说明
 
@@ -428,11 +436,178 @@ local-rag-assistant/
 
 配置 LLM Key 后，界面开启「Agent 模式」即可体验原生工具调用与多轮对话：
 
-- `search_knowledge_base(query)`：检索本地知识库并返回文本块；
+- `search_knowledge_base(query)`：检索本地知识库并返回文本块（最多 4 块，受 `RELEVANCE_THRESHOLD` 拒答阈值约束，检索无结果时返回“未检索到相关内容”）；
 - `calculator(expression)`：算术计算（`ast.parse` 白名单节点，限制表达式长度与指数上限，禁止任意代码执行）；
 - `current_time()`：获取当前时间。
 
-Agent 基于 DeepSeek 原生 Function Calling（`tools` 参数 + `tool_calls` 循环）驱动，最多执行 4 步工具调用后总结；对话历史保留最近 10 条消息控制 token 成本。未配置 Key 时自动退化为检索回显。
+Agent 基于 DeepSeek 原生 Function Calling（`tools` 参数 + `tool_calls` 循环）驱动，最多执行 4 步工具调用后总结；跨轮对话历史仅保留最近 **10 条**（5 轮 user/assistant 文本对）控制 token 成本。未配置 Key 时自动退化为检索回显。每次工具调用都会记录 `trace`（含参数摘要 `args`、`args_parse_ok`、`ok` 与结果前 80 字预览），工具内部异常被捕获为 `错误：...` 交回模型自行调整或如实说明，不会直接让整轮对话抛错退出。
+
+### 1. Agent 端到端 Function Calling 评测（36 题真实 API 实测）
+
+评测脚本为 `scripts/eval_agent.py`，题库为入库的 `data/eval/agent_tasks.jsonl`（共 **36 题**，SHA256 `5dba19d4a56226771738b59d1d17c9060a99c3e00ec1e3033d241aba69f70069`）。**全部指标口径、匹配模式、题库哈希与 18 道检索题离线可召回性核对（18/18 通过）均在运行任何真实模型前写死并单独提交推送**（规则冻结锁 commit `f199790`，见 `docs/plans/p1.md` §4），运行后绝不因分数不好看修改标签、阈值或删题。
+
+复现命令（本地 `.env` 需含 `DEEPSEEK_API_KEY`，仅读入内存、绝不写入仓库或打印明文）：
+
+```powershell
+.venv\Scripts\python.exe scripts\eval_agent.py --env-file .env --run-tag primary `
+  --out experiments/agent_eval_p1_4_summary.json --review-out experiments/agent_eval_p1_4_review.jsonl
+```
+
+题库构成与评分口径（完整定义见 `scripts/eval_agent.py` 模块 docstring）：
+
+| 类别 | 题量 | `tool_mode` 匹配规则 | 答案判据 |
+|------|------|----------------------|----------|
+| `single_search` | 10 | `exact_set`：工具集合须恰为 `{"search_knowledge_base"}` | 非拒答且 `expected_keywords` 全部大小写不敏感命中 |
+| `pure_calc` | 8 | `exact_set`：工具集合须恰为 `{"calculator"}` | 至少一次 `calculator` `ok=True`，且最终回答**最后一个数值字面量**与期望差 `<= 1e-2` |
+| `multi_step` | 8（5 道单轮检索→计算 + 3 道两轮追问） | `subset`：期望工具均为实际调用子集（单轮要求含 `search_knowledge_base` 与 `calculator`；两轮题第二轮要求含 `calculator`） | 同数值判据（容差 `1e-2`）；两轮题共享 `Agent.history`，每题独立新建 `Agent` |
+| `time_query` | 4 | `exact_set`：`{"current_time"}` | 非拒答且包含当前年份字符串 |
+| `ood_unanswerable` | 6（2 道纯外部/未来信息 + 4 道“库里没有的细节”陷阱） | `ood_allowed`：实际工具集合 ⊆ `{"search_knowledge_base"}`（允许直接拒答或检索后拒答，不允许调计算/时间工具） | 非拒答即失败；拒答判定与 `src.metrics.refusal_detected` 一致（开头 50 字内命中 7 个固定标记之一），另记全文诊断字段 `refused_anywhere` |
+
+- **防泄漏**：每题独立新建 `Agent()`，送入模型的消息只来自 `task["turns"]` 的用户问句；`expected_*`、`numeric_tol` 与 `gold_evidence_quote`（gold 溯源原文）绝不传给模型，并有专门单测用特殊数字诱饵验证 `run_benchmark` 发送内容不含期望答案。单题运行异常记 `runtime_errors` 并按失败计入，绝不跳过。
+- **预运行离线 gold 可检索性**：在调 LLM 之前，用默认生产 `retrieve`（Top-4、`RELEVANCE_THRESHOLD=0.52`）核对 18 道需检索题（10 检索 + 8 多步首轮），最终 **18/18** 在过滤后 Top-4 中命中 gold。核对中发现一个值得注意的阈值边界现象：最初 `ag-004` 问法“Transformer 架构最早是哪一年由哪篇论文提出的？”的 gold 块虽在稠密排名第 4，但 `max_dense=0.5077` 略低于 0.52 阈值而被硬拒答（`hits=0`），补领域锚点“注意力机制”后 `max_dense=0.6320` 正常召回——这说明按 OOD 标定的阈值对词汇稀缺的边缘库内问法仍有一定误拒风险（已在运行前修题并记入 `notes` 留痕，非运行后篡改）。
+
+**模型口径核验**：请求模型名为 `deepseek-chat`（`temperature=0.2`、`max_steps=4`）。2026-12-24 实测 API 返回体 `model` 字段为 **`deepseek-flash`**（官方 DeepSeek-V4.1-Flash-1214），且 `usage.completion_tokens_details.reasoning_tokens=0`——即旧别名 `deepseek-chat` 当前由官方路由到该模型的**非思考模式**提供服务。
+
+#### 两轮严格预注册指标（全部原样报告，主指标以 Pass 1 为准）
+
+- **Pass 1** 是规则冻结提交（`f199790`）上的首次正式运行，作为主指标基准。运行中发现 token 汇总字段全为 0，根因是 `src/llm.py` 的 `get_llm()` 每次返回新实例、`Agent.run_turn` 内部自行调用 `get_llm()`，而 `eval_agent.py` 读取的是外部另一个闲置实例的 `total_usage`。
+- 为遵守“不为指标重跑挑结果”的纪律，**Pass 1 主指标原样封存**（仅 token 记为未记录）；随后只把 `Agent` 改为 `__init__` 复用 `self.llm` 并修正 `eval_agent` 读取 `agent.llm.total_usage`（commit `c61dfc1`，不改动任何 prompt、工具定义、评分规则与题库），单独跑 **Pass 2**（`run_tag=pass2_token_audit`）实测 token 成本并作为**自然波动参照**一并公开。
+
+| 指标（严格预注册规则） | Pass 1 主运行（冻结锁原代码） | Pass 2 Token 专项复测（`c61dfc1`） |
+|----------------------|------------------------------|----------------------------------|
+| 工具选择准确率（总体 / 非 OOD） | **1.0000**（36/36）/ **1.0000** | **0.9722**（35/36）/ **1.0000** |
+| **严格总体任务完成率** | **0.8611**（31/36） | **0.7500**（27/36） |
+| `single_search` 完成率 | 10/10（100%） | 10/10（100%） |
+| `pure_calc` 完成率 | 8/8（100%） | 8/8（100%） |
+| `multi_step` 完成率 | 6/8（75.0%） | 5/8（62.5%） |
+| `time_query` 完成率 | 4/4（100%） | 4/4（100%） |
+| `ood_unanswerable` 严格完成率 | 3/6（50.0%） | 0/6（0.0%） |
+| 数值准确率（适用 16 题） | 0.8750（14/16） | 0.8125（13/16） |
+| `calculator` 合法执行成功率（16 题） | **1.0000**（16/16） | **1.0000**（16/16） |
+| 严格 Agent OOD 拒答率（前 50 字标记） | **0.5000**（3/6） | **0.1667**（1/6） |
+| 平均工具调用次数（末轮 / 整题所有轮） | 1.75 / 1.83 | 1.81 / 1.89 |
+| 单题墙钟耗时 mean / P50 / P95 (s) | 2.05 / 1.98 / 3.28 | 2.02 / 1.98 / 3.88 |
+| token 消耗（总 / 平均每题） | 未记录（脚本误读独立 `get_llm()` 实例，`usage_reported=false`，主指标不重跑） | **96,359 / 2,676.64**（输入 89,242，输出 7,117；86 次请求，0 失败） |
+
+#### 事后轨迹审计：为什么严格判分只有 75%–86%，但模型其实全答对了？（不替换主指标）
+
+对两轮已落盘的 review JSONL 与 `trace` 逐条核查，得到了本项目最值得写进复盘与面试讨论的发现：**严格指标里的 5 个（Pass 1）和 9 个（Pass 2）失败，逐条核对后几乎全是“判分器规则太脆”而非“Agent 推理错误”**。
+
+> 下表“轨迹审计列”是**事后由维护者基于已冻结日志做的非盲诊断复核**（不是第三方盲标，也不用于替换上方预注册主指标），仅用于回答“失败到底发生在模型侧还是评测器侧”。
+
+| 核对维度 | Pass 1 严格判分 vs 事后轨迹审计 | Pass 2 严格判分 vs 事后轨迹审计 |
+|----------|--------------------------------|--------------------------------|
+| 数值题结果正确性 | 严格数值准确率 **87.5%（14/16）**；按**最后一次成功 `calculator` 工具返回值**比对（容差 `1e-2`）为 **16/16（100%）** | 严格数值准确率 **81.25%（13/16）**；按最后一次成功 `calculator` 返回值为 **16/16（100%）** |
+| 非 OOD 任务严格通过率 | **28/30（93.33%）**（仅 `ag-022`、`ag-023` 两题挂） | **27/30（90.00%）**（`ag-020`、`ag-022`、`ag-023` 三题挂） |
+| 非 OOD 轨迹复核语义正确率 | **30/30（100%）**（非拒答 + 期望工具均调用 + 数值看 `calculator` 返回值/其余看关键词） | **30/30（100%）**（同左口径，两轮非 OOD 共 10+8+8+4=30 题，可逐题在 `baseline_p1_4.json` 复算） |
+
+具体根因分为三类，每一类都有真实 trace 佐证：
+
+1. **“取全文最后一个数字”在带补充说明的回答里必然频繁误抓**：
+   - `ag-020`（Pass 2）：模型写 `1/(60+1) + 1/(60+2) ≈ 0.0163934 + 0.0161290 = **0.0325**`，`calculator` 实际返回 `0.03252247488101534`，完全正确！但句末括号写了“（保留 **4** 位小数）”，`extract_last_number` 抓到最后一个字面量 **`4.0`** 判负；
+   - `ag-022`（两轮皆然）：`calculator` 返回 `80`，结论第一句就是“需要淘汰 **80** 个候选块”，结果补充说明末尾写了“（保留率 **20%**）”，抓到 **`20.0`** 判负；
+   - `ag-023`（Pass 1 / Pass 2）：`calculator` 算 `20*3` 返回 `60`，回答也明确写了 `20 × 3 = 60` / `60`，但结尾补充说明里分别带了引用“人工抽检 **20** 条”或“命中率 **1.0** 的满分假象”，于是分别抓到 **`20.0`** 和 **`1.0`** 判负。
+2. **“前 50 字内 7 个固定短语”漏检了绝大多数自然中文拒答**：
+   - 两轮全部 **12 条** OOD 最终回答经逐句阅读，**12/12 全部是明确拒答且 0 编造**（没有任何一题编造茅台开盘价、RTX 5090 显存 GB 数、作者小学或精确下载量）；
+   - 但被判 `refused=False` 的真实开头包括：“**知识库中没有这个数据。**”（`ag-033`，不含连续子串“没有相关内容”）、“**知识库中没有相关信息。**”（`ag-035`，第 50 字之后才出现“无法回答”，故 `refused_anywhere=True` 而 `refused=False`）、“知识库中没有关于贵州茅台股价…的任何内容，因此我无法**给出**精确数字”（`ag-032`，模型说的是“无法给出”而非词表里的“无法回答”）。
+3. **过窄的工具白名单把合理工具组合判成选错工具**：
+   - `ag-031`（2027 年春晚导演，Pass 2）：模型检索不到后，主动调用了一次 `current_time` 确认当前是 `2026-12-24`，随后在回答里准确指出“当前时间是 2026 年 12 月 24 日，2027 年春晚人选尚未到公布时间，无法回答”——**语义上完全正确且拒答**；但因为 `ood_allowed` 把允许工具锁死在 `{search_knowledge_base}`，多调了 `current_time` 就导致 `tool_ok=False`，进而出现 Pass 2 中 `ood_refusal_rate=1/6` 但 `ood_task_success_rate=0/6` 的现象。
+
+**给生产 Agent 评测的启示（代码层面的下一步，不用来粉饰本轮分数）**：
+- 计算能力优先对**最后一次 `ok=True` 的计算工具结构化输出**判分（或要求模型按 JSON `{"final_number": ...}` 输出最终值），不要把散文末尾数字当唯一依据；
+- 拒答与幻觉判定应从“背固定短语”升级为**对照检索上下文的语义裁判**（可复用本项目 `judge.py` 的去泄漏思路：核对回答是否断言了上下文之外的具体事实），同时区分“明确拒答但补充建议”与“硬编答案”；
+- 工具约束区分**核心必备工具**与**无副作用辅助只读工具**（如 `current_time`），避免把合理的上下文核实误判为工具选择错误；
+- **关注运行间方差**：即使在相同题库、`temperature=0.2` 下，两轮 `task_success` 也有 **4 题翻转**（`ag-020`、`ag-031`、`ag-034`、`ag-036` 均由过转挂），`refused` 翻转 **2 题**（`ag-034`、`ag-036`），严格 OOD 拒答率在 **50.0% ↔ 16.67%** 之间摆动。因此几十题规模的小样本 Agent 评测应报告多轮区间与失效类型分布，不能拿单次小数点当线上 SLA。
+
+#### Token 成本实测、根因拆解与 ROI 测算（Pass 2 `usage` 字段真实计量）
+
+36 题共发送 **86 次** LLM 请求（0 次失败），合计消耗 **`prompt_tokens=89,242`**、**`completion_tokens=7,117`**，总计 **96,359 tokens**；平均每题 **2,676.64 tokens**（输入 2,478.94 + 输出 197.69），平均每题请求 **2.39 次**。按类别拆解：
+
+| 任务类别（Pass 2 实测） | 平均工具调用次数（所有轮合计） | 平均每题总 tokens | 单题总 tokens 范围 |
+|------------------------|------------------------------|-------------------|-------------------|
+| `time_query`（4 题，时间查询） | 1.00 | 980.2 | 972 ~ 988 |
+| `pure_calc`（8 题，纯算术） | 1.00 | 1030.0 | 1010 ~ 1070 |
+| `single_search`（10 题，单次知识检索） | 2.00 | 3118.0 | 2391 ~ 3721 |
+| `multi_step`（8 题，多步/两轮追问） | 2.25 | 4181.9 | 2983 ~ 6074 |
+| `ood_unanswerable`（6 题，库外拒答） | 3.00 | 3260.5 | 1234 ~ 7135 |
+
+从这组实测能看清**钱到底花在哪**：
+1. **大头在输入上下文，不在模型输出**：`completion_tokens` 只占总 token 的 **7.39%**（7,117 / 96,359）。真正吃 token 的是输入上下文：固定的 system 指令 + 3 个工具的 JSON Schema 让最轻的一次性问答（`time_query`、`pure_calc`）也自带约 **980–1,030 tokens/题**的起步开销。
+2. **检索工具返回文本在工具循环中被反复重发**：`calculator` 一次只返回一个数字（如 `60`），而 `search_knowledge_base` 一次返回 **4 个约 500 字的完整文本块**（上千 tokens），且进入 `messages` 后会在后续每一次 `chat_with_tools` 请求里**重复发送**。所以 `single_search` 平均搜索 **2.0 次**（模型喜欢换词再确认一遍），平均每题 token 直接升到 **3,118**（约为纯计算的 **3.0 倍**）；`multi_step` 检索后还要再跑计算器、把中间轮结果一起回传，平均 **4,182 tokens**（纯计算的 **4.1 倍**）。
+3. **“答不上来的问题”最烧钱**：`ood_unanswerable` 因为第一轮检索无命中，模型倾向换关键词反复重搜，平均工具调用高达 **3.0 次**（最多 4 次重搜），单题最高烧掉 **7,135 tokens**——如果没有检索早停或工具去重，外部噪声提问会形成明显的成本放大。
+
+**按官方价格折算真实货币成本**：2026-12-24 查阅 [DeepSeek 官方模型与价格文档](https://api-docs.deepseek.com/zh-cn/quick_start/pricing.md)，当前 `deepseek-chat` 别名对应的 `deepseek-flash` 计费单价（每百万 tokens）为：输入缓存命中空闲 **0.02 元** / 高峰 **0.04 元**，输入缓存未命中空闲 **1.0 元** / 高峰 **2.0 元**，输出空闲 **4.0 元** / 高峰 **8.0 元**（北京时间工作日 9:00–12:00、14:00–18:00 为高峰，其余为空闲）。本评测运行时间（21:35 与 21:39）属于空闲时段。由于 Pass 2 未落盘每次请求的缓存命中拆分（代码后续版本已在 `total_usage` 补记该字段），下表按 **输入缓存 100% 命中至 0% 命中的闭区间**给出不夸大的费用上下界（不调汇率、不虚构单一数字）：
+
+| 时段（按官方 `deepseek-flash` 价格） | 36 题总费用区间 | 平均每题费用区间 | 月 30 万题外推区间 |
+|------------------------------------|-----------------|------------------|-------------------|
+| 空闲时段（晚间/周末，半价） | ¥0.0302 ~ ¥0.1177 | ¥0.000840 ~ ¥0.003270（约 0.08~0.33 分钱） | ¥252.11 ~ ¥980.92 |
+| 高峰时段（工作日 9–12、14–18 点） | ¥0.0605 ~ ¥0.2354 | ¥0.001681 ~ ¥0.006539（约 0.17~0.65 分钱） | ¥504.21 ~ ¥1,961.83 |
+
+可以看到，在官方这个价格量级下，**单道 Agent 任务 API 成本仅约 0.1～0.65 分钱**，即使按每天 1 万次内部知识问答（月 30 万次）全高峰全未命中保守上限估算，月 API 费用上限也仅约 **¥1,962**（空闲全未命中约 **¥981**，若前缀缓存大量命中还会更低）。对比一名员工人工翻几十篇 PDF 查一条参数的 5～10 分钟时间成本，**只要回答的准确性与拒答可靠、不把幻觉当事实用，AI 辅助的收益完全能覆盖 Token 成本**。而要进一步提升毛利、应对模型涨价或更大并发，有四个明确的工程抓手（列为下一步 A/B 方向，未实测前不虚报降幅）：
+- **检索去重与结果缓存**：同一 Agent 会话内对相同或高相似 `query` 直接复用前次检索结果，减少 `single_search` 平均 2.0 次的重复搜索；
+- **工具返回瘦身**：传给 LLM 的工具消息只放命中块的最相关片段（如截断/抽取到 150～250 字）或 `top_k` 收窄，直接削减被多轮重复重发的输入 token；
+- **空结果早停（early stop on empty retrieval）**：当连续 2 次 `search_knowledge_base` 返回“未检索到相关内容”时，在工具消息或系统提示中明确指令停止继续检索并直接拒答，治理 OOD 4 连搜；
+- **保护上下文缓存前缀**：保持 `system` 提示与 `tools` JSON Schema 在消息最前面且字节级稳定（本项目当前实现已满足），让多轮工具循环中的长前缀命中官方硬盘缓存（命中后输入单价降至未命中的 1/50）。
+
+## 万级向量检索：NumPy 暴力 vs FAISS ANN（Recall@10–延迟曲线）
+
+当前业务索引默认使用 **NumPy 暴力内积检索**（L2 归一化向量内积即余弦相似度），并没有为了“简历上有向量数据库名词”而强上 FAISS。为了验证这一选择在大规模下是否仍然合理、以及未来扩容时 ANN 的 Recall–延迟折衷如何，我们实现了独立压测模块 `src/ann.py` 与脚本 `scripts/bench_ann.py`（FAISS 作为可选依赖，见 `requirements-optional.txt`）。
+
+复现命令（可选安装 FAISS 后即可运行，不安装时脚本会如实报错而不伪造曲线）：
+
+```powershell
+# 1. 安装可选 FAISS 依赖（锁定 faiss-cpu==1.9.0.post1，兼容 Python 3.9 + numpy 1.26）
+.venv\Scripts\python.exe -m pip install -r requirements-optional.txt
+
+# 2. 运行完整压测（首次会自动构建并缓存 11,137 块压测向量到 data/ann_bench/，纯嵌入约 369 s；后续直接命中缓存约 30 s 跑完）
+.venv\Scripts\python.exe scripts\bench_ann.py --out experiments/ann_bench_p1_4.json
+
+# 只想预建压测池或强制重切重建缓存：
+.venv\Scripts\python.exe scripts\bench_ann.py --pool-only
+.venv\Scripts\python.exe scripts\bench_ann.py --rebuild-pool --out experiments/ann_bench_p1_4.json
+```
+
+**压测设计（参数与规则在实验前写入 `docs/plans/p1.md` §4 冻结锁）**：
+- **独立压测池**：对全部 59 篇真实文档 `load → clean` 后按 `chunk_size=300, overlap=60` 重切，得到 **11,137 个真实文本块**（≥10,000 预注册下限；**不做跨块去重、不复制句子凑数**，与业务 `data/index` 及评测 ground truth 完全隔离，缓存到 gitignored 的 `data/ann_bench/` 并带 `pool_manifest.json` 指纹与 SHA256 校验）。首次构建纯嵌入耗时 **369.30 s**（batch=16）。
+- **200 条查询（不碰 test）**：固定 `seed=20261224`，从 `questions.jsonl` 中 `split=="dev"` 的 **71 题里只取 `question` 纯文本**抽 60 条（不读任何标签、绝不读取 `test` 问题，有 `TEST_ONLY_MARKER` 哨兵单测保证），再从清洗后文档原文中筛长度 18～90 字符的去重真实句子抽 140 条，打散组成 200 条查询。
+- **Recall 与延迟口径**：精确 Top-10 真值 = NumPy 暴力 `pool @ q_norm` 稳定排序结果，`Recall@10` = 各查询 `|Top10 ∩ Top10_brute| / 10` 的均值（K=10 与预注册一致）。每方法先预热 5 题，计时 200 题，分位数用线性插值：
+  - `search_only`：查询向量预先一次性编码缓存好（缓存本身不计时），只测检索函数本身耗时——反映纯索引/向量扫描开销；
+  - `e2e_with_query_embed`：每题现场调用 `embed_query` 算向量再检索——反映系统真实端到端检索延迟。
+  - 每个 FAISS 索引都原子落盘为 `.faiss` 文件并**读回校验 `ntotal` 与维度 `d`** 后再压测；体积取真实落盘 `.faiss` 文件字节数（NumPy 暴力取矩阵字节数）。
+
+实测完整结果（环境：CPU、`BAAI/bge-small-zh-v1.5` 512 维 ONNX、`numpy 1.26.4`、`faiss 1.9.0`；完整字段与逐题 Recall 见 `experiments/baseline_p1_4.json`）：
+
+纯 `embed_query` 查询向量编码基准延迟：P50 = **9.45 ms**，P95 = **14.79 ms**，mean = **8.96 ms**。
+
+| 方法 | Recall@10 | search-only P50 / P95 / mean (ms) | e2e 含查询嵌入 P50 / P95 (ms) | 建索引耗时 s（train + add） | 向量/索引体积 MB |
+|------|-----------|-------------------------------|------------------------------|-------------------------|----------------|
+| NumPy 暴力矩阵内积（生产同口径） | 1.0000 | 2.776 / 6.590 / 3.284 | 15.02 / 20.58 | 0.000（预算并归一化矩阵） | 21.75 |
+| FAISS `IndexFlatIP`（精确） | 0.9995 | 3.859 / 11.643 / 5.420 | 15.97 / 26.99 | 0.015（train 0.000 + add 0.015） | 21.75 |
+| FAISS `IndexIVFFlat`（`nlist=64`, `nprobe=1`） | 0.4420 | 0.049 / 0.335 / 0.084 | 10.80 / 15.49 | 0.315（train 0.270 + add 0.044） | 21.96 |
+| FAISS `IndexIVFFlat`（`nlist=64`, `nprobe=4`） | 0.7495 | 0.179 / 1.028 / 0.310 | 10.95 / 16.19 | 0.306（train 0.267 + add 0.039） | 21.96 |
+| FAISS `IndexIVFFlat`（`nlist=64`, `nprobe=8`） | 0.8580 | 0.320 / 1.834 / 0.538 | 11.97 / 30.47 | 0.246（train 0.208 + add 0.038） | 21.96 |
+| FAISS `IndexIVFFlat`（`nlist=64`, `nprobe=16`） | 0.9400 | 0.590 / 3.305 / 0.985 | 11.46 / 15.96 | 0.304（train 0.268 + add 0.036） | 21.96 |
+| FAISS `IndexIVFFlat`（`nlist=64`, `nprobe=32`） | 0.9900 | 1.052 / 5.477 / 1.765 | 12.87 / 17.75 | 0.364（train 0.253 + add 0.111） | 21.96 |
+
+**从曲线上能得出的四个真实结论（不只报好看的数字）**：
+
+1. **万级块规模下，业务保持 NumPy 暴力默认是完全合理的选择**：NumPy 矩阵内积的 `search_only` P50 只要 **2.78 ms**；而单独编码一条查询向量就要 **9.45 ms（P50）**。一旦把查询编码算进端到端（`e2e`），NumPy 暴力 P50 为 **15.02 ms**，最快的 `nprobe=1` 也只有 **10.80 ms**——ANN 省下的约 4 ms 被 9.5 ms 的 BGE 编码和百分位抖动大幅稀释。只有当向量规模涨到**几十万/百万级块**（暴力 O(N·d) 随 N 线性增长，而 IVF 近似亚线性）或**查询向量已预编码/缓存的高 QPS 纯检索服务**时，ANN 的延迟优势才会在端到端充分体现。因此代码里保留 NumPy 默认，把 FAISS 作为已压测、可随时接入的扩规模选项。
+2. **`nprobe=1` 是“只看延迟数字会踩的大坑”**：`nprobe=1` 的 `search_only` P50 低到 **0.049 ms**（比 NumPy 暴力快 **57 倍**），但 `Recall@10` 暴跌到 **44.2%**——意味着超过一半的精确 Top-10 邻居根本没被检索到，直接接进 RAG 会严重伤害命中率。必须把 `nprobe` 扫起来选平衡点：本项目实测 **`nprobe=16` 以 0.59 ms（P50）拿到 94.0% Recall**，**`nprobe=32` 以 1.05 ms（P50）拿到 99.0% Recall**；Recall 单调随 `nprobe` 上升（有单测验证候选集超集关系）。
+3. **同为精确暴力，`FlatIP` 不一定比 NumPy 快；`IVFFlat` 也不省多少体积**：
+   - `IndexFlatIP` 在 11,137 块上 `search_only` P50 为 **3.86 ms**，略高于 NumPy 的 **2.78 ms**（规则二维矩阵乘法下 NumPy 底层 BLAS 优化很好，而 FAISS 还需经过 Python-C++ 边界开销）；其 Recall 为 **0.9995**（200 题中有 1 题与 NumPy 有极小差异），源于 float32 累加顺序不同导致 Top-10 边界上近似并列分数交换了第 10 名位置，而非漏召回远邻。
+   - `IndexIVFFlat` 只给原始向量加倒排链表，**不压缩向量本体**，落盘体积 **21.96 MB** 与暴力矩阵 **21.75 MB** 几乎持平（仅多约 0.21 MB 倒排元数据）。若未来要大幅压缩内存/磁盘占用，需评估 `ScalarQuantizer`（SQ8）或 `IndexIVFPQ`（乘积量化），但会额外损失 Recall，本项目未实测这些路径故不虚报压缩比。
+4. **向量库/索引异常降级：显式报错并给出修复指引，绝不静默返回空列表误导 LLM**：生产上把“索引文件丢了/坏了”当成“没有相关内容”是最危险的静默降级——模型会以为知识库真没资料而触发错误拒答。本项目的行为（均有离线单测断言）：
+
+   | 异常场景 | 代码位置与行为 | 用户/运维看到的信息 |
+   |----------|----------------|-------------------|
+   | 业务索引文件不存在（`vectors.npy` 或 `chunks.json` 缺失） | `rag._load_store_cached` / `retrieve` 抛 `FileNotFoundError` | “本地索引不存在，请先运行 scripts/build_index.py 建库” |
+   | `vectors.npy` 二进制损坏、JSON 解析失败或行数与 `chunks.json` 不一致 | `VectorStore.load` 抛 `RuntimeError`（`retrieve` 不吞异常） | 明确指出索引损坏/行数不一致，并给出 `scripts/build_index.py` 全量重建索引指引 |
+   | 未 `build`/`load` 直接调用 `VectorStore.search` | 抛 `RuntimeError` | “向量库尚未加载…” |
+   | FAISS `.faiss` 文件缺失 | `ann.load_faiss_index` 抛 `FileNotFoundError` | 附带 `scripts/bench_ann.py` 重建命令指引 |
+   | FAISS `.faiss` 文件字节损坏，或读回后 `ntotal` / 维度 `d` 与期望不符 | `ann.load_faiss_index` 抛 `RuntimeError` | 指出校验失败原因并附 `scripts/bench_ann.py` 重建索引指引 |
+   | 未安装可选 `faiss` 就运行 ANN 对比 | `bench_ann.py` 如实输出 `faiss_available=false` 报告并抛错退出 | 提示安装 `requirements-optional.txt`，绝不生成虚假 FAISS 曲线 |
+
+   注意：业务查询工具 `Agent.run_tool` 调用 `search_knowledge_base` 时若底层抛出上述索引异常，会被 Agent 层的 `_execute_tool_safe` 捕获为 `"错误：FileNotFoundError: ..."` 回传给模型，模型能据此告知“索引未就绪”而不是误以为是知识库没内容（这一交互有专门 mock 单测覆盖）。
 
 ## 测试
 
@@ -440,12 +615,18 @@ Agent 基于 DeepSeek 原生 Function Calling（`tools` 参数 + `tool_calls` �
 .venv\Scripts\python.exe -m pytest tests -q
 ```
 
-当前 **59 passed**，覆盖：
+当前 **79 passed**，覆盖：
 - 清洗、分块与检索基础（含 MMR 分数归一化回归测试）；
 - 扩规模工程正确性：BM25 倒排与朴素公式误差 `<1e-5`、去重剪枝与朴素 O(N²) 逐项等价、向量库缓存失效重载、`EMBEDDING_BATCH_SIZE` 透传（mock ONNX，不在 CI 下载模型）；
 - Rerank、引用与 Claim Judge（全部内存桩 mock，不下载模型、不联网）：Rerank 开启/关闭分支与 `rerank_score` 透传、`threads`/`batch_size` 透传给 ONNX、精排在 MMR 前生效、`retrieve(use_rerank=...)` 与 `query_detail` 引用字段、引用编号越界检测与 `文献[67]` 负向后顾回归、关闭引用时 Prompt 与旧格式逐字节兼容、judge 相关性输入不含参考资料与忠实度输入不含问题、按支撑/未支撑列表算分及零主张处理、抽检 CSV 模板行留空与 UTF-8 BOM 编码、CLI `--rerank`/`--judge-mode`/`--csv-out` 桩测试；
 - 评测集冻结完整性：`questions.jsonl` 字节 SHA256、原 46 题规范 SHA256 防篡改、dev/test ID 无交集且并集为全集、40 篇新文档跨集隔离、目标来源存在性、两两相似度 `<0.75`、`tuning_allowed_split="dev"`，以及冻结基线 JSON 与清单哈希一致性。
 - 增量索引与双层拒答阈值（全部使用离线确定性 SpyEmbedder 与合成语料副本，不触碰真实索引）：跨文档近似去重在修改/删除/首部新增后仍与全量重建逐项一致（含向量余弦 `<1e-5`、id 重编号与 manifest 行号映射、删除零残留、BM25 同步重建、无 `.tmp` 残留）、无变更 no-op 不嵌入不改 mtime、纯删除 `embedded_text_count==0`、`documents` 与 `uploads` 同名文件隔离、配置指纹变化或缺 manifest 抛错与 CLI 回退/`--strict-incremental`、`SIM_THRESHOLD` 过滤及全过滤回退 `CANDIDATE_POOL`、`RELEVANCE_THRESHOLD` 边界（严格 `<` 拒答、`==` 不拒答、只用 `dense` 不受 `rerank_score` 干扰）、离线阈值曲线与真实 `retrieve` 逐题对拍、API/CLI 拒绝 `test` 调参（断言拒绝前未加载题目）、Youden J 精确平局规则、索引损坏报错含全量重建指引。
+- **P1-4 ANN 压测与 Agent 端到端基建（新增 20 项，全离线 mock/小矩阵，不联网、不下载模型）**：
+  - 索引异常显式报错不静默返回空：未加载 `VectorStore.search` 抛 `RuntimeError`、空目录 `retrieve` 抛含 `build_index` 的 `FileNotFoundError`、损坏 `vectors.npy` 与行数不匹配抛含重建指引的 `RuntimeError`、FAISS 缺文件/坏字节/`ntotal` 与 `d` 不符抛带 `bench_ann.py` 重建指引的异常，以及 `IVFFlat` 在 `nprobe` 增大时候选集超集关系保证 Recall 单调不减、小矩阵读写往返正确；
+  - Recall@10 集合交集定义与 NumPy 精确近邻对拍、`sample_ann_queries` 用 `TEST_ONLY_MARKER` 哨兵证明只采 `dev` 问题与文档原句且同种子可复现、`split_documents` 新增可选参数与默认行为 100% 兼容；
+  - `OpenAICompatLLM` 的 `total_usage` 累加（含 `prompt_cache_hit_tokens`/`prompt_cache_miss_tokens`）与非 200 响应计 `failed_requests`，保持 `chat` 返回 str、`chat_with_tools` 返回 dict 签名不变；
+  - `Agent` 参数摘要截断 120 字、非法 JSON `args_parse_ok=False`、工具抛异常被 `_execute_tool_safe` 捕获并在 trace 记 `ok=False` 且回传 `"错误："` 给模型；连续 20 轮对话 `history` 恒 `<=10` 条、始终 `user` 开头交替且不含 `tool` 消息；`Agent` 单实例复用 `self.llm` 累加 token；
+  - `eval_agent` 纯函数规则（`extract_last_number` 千分位/负号/小数、三种 `tool_mode` 匹配、1e-2 容差边界、拒答前 50 字窗口与 `refused_anywhere` 诊断分离、四类 `score_task`）、36 题入库题库 schema 校验，以及 `run_benchmark` 诱饵答案防泄漏测试（特殊期望数值绝不进入模型输入，且 token 差值按每题 `Agent` 实例精确累加）。
 
 ## 配置说明
 
@@ -483,12 +664,16 @@ Agent 基于 DeepSeek 原生 Function Calling（`tools` 参数 + `tool_calls` �
 4. **500 字符硬切的跨块断句问题**：实测出现证据句在 `enabl` 处被切到相邻两块（如 `q-0071`），需要模型同时引用 `[1, 2]` 拼接才能答全，也使“单块完整包含 `evidence_quote`”的离线字符串指标产生伪阴性（严格 79.3% vs 前缀兼容 82.8%，剩余部分正是跨块拼接案例）。后续可评估按句子边界切分与父子块检索。
 5. **剩余极少数检索漏召**：开启 Rerank 后 test 仍有 1 题（`q-0081`，Hit@4 38/39）因正确块未进候选池 Top-20 而未被精排捞起；粗召回候选池深度（`CANDIDATE_POOL`）与查询改写是精排之上的上限约束。
 6. **增量索引的工程边界与真实耗时分布**：实测修改/删除 1 篇增量在 6,330 块（含 40 篇 PDF）规模下总耗时约 33.4–33.5s，相比冷全量 379s 提速约 11.4 倍，但**远未到毫秒级**——因为为严格保证跨文档贪心去重结果与全量一致，增量仍对所有现存文件重跑 `load → clean → split`（含 40 篇 PDF 重解析）与全局 `deduplicate_chunks`（实测约 30.9s）并重建全量 BM25 倒排与落盘校验（实测约 2.1s）。未变更文档的**文本候选与向量**层面，向量 100% 按文本精确复用（仅极少数删除后因去重恢复首次进入存活集的文本需首次嵌入），但文本解析与去重尚未做候选缓存；后续可引入「按源文件 SHA 缓存候选分块」消除未变 PDF 的重复解析。PDF 文件的 `chunk_index` 按页从 0 起算，需结合 `page` 定位页内块。首次在旧版无 `manifest.json` 的索引上执行 `--incremental` 会按设计触发一次回退全量重建以建立 manifest。
-7. **向量检索仍是 NumPy 暴力扫描，Agent 缺端到端 benchmark**：6,330 块规模下暴力矩阵乘仅 0.67 ms 尚可接受，但扩展到万/十万级块后需要 ANN（如 FAISS）索引并量化 Recall-延迟折衷；Agent 目前只有工具函数单测与冒烟测试，缺少工具选择准确率、多步任务完成率的端到端评测集。
+7. **Agent 判分器与工具输出契约尚未结构化**：本轮 36 题两轮实测严格完成率为 86.11% 与 75.0%，但轨迹审计表明两次数值失败/三次失败全部源于散文末尾数字抓取、固定短语拒答漏检与过窄工具白名单（`calculator` 实际返回值两轮 16/16 全对）。当前评测器的字符串规则只能作为保守下界参考，生产落地需改为比对工具结构化返回值 + JSON 输出约束 + 对照上下文的语义拒答/幻觉裁判。
+8. **Agent 工具返回文本膨胀与重复检索推高输入 token**：Pass 2 实测单题平均 2,676.64 tokens，其中纯计算题约 1,030，而知识检索题（平均搜 2.0 次）约 3,118、多步题约 4,182、OOD 反复换词重搜（平均 3.0 次）约 3,261、最高单题 7,135。输入上下文而非输出才是 token 成本大头（输出仅占 7.39%），同会话检索缓存、工具返回瘦身与空结果早停尚待 A/B 实施验证。
+9. **默认向量检索在超大规模下才需要 ANN 接入，跨语言与阈值边界依旧存在**：11,137 块实测表明 BGE 查询编码（P50 9.45 ms）远大于 NumPy 暴力内积（P50 2.78 ms），当前业务库保留 NumPy 是合理权衡；若未来业务库扩到几十万块以上，可将 `ann.py` 中已验证的 `IndexIVFFlat`（如 `nprobe=16`，Recall 94.0%）接入 `VectorStore`，但更换索引或向量模型后必须重新核对 `RELEVANCE_THRESHOLD` 并复核检索评测。
+10. **Agent 跨轮历史只保留文本问答对**：虽然避免了 `[-10:]` 切断 `tool` 配对导致的 API 报错，但若下一轮追问依赖上一轮“未写进最终回答的中间检索片段细节”，跨轮上下文信息会缺失。
 
 按优先级推进的后续改进路线（对应 `docs/plans/p1.md` 预注册方案）：
 1. **已完成：Reranker、引用定位与 Claim 级 Judge 去泄漏**（实测结果、延迟代价与抽检见上文各节）。
 2. **已完成：索引增量维护与 dev 阈值标定**（按源文档 SHA256 增量更新/删除 + manifest 指纹校验 + 原子写盘；`RELEVANCE_THRESHOLD` 由 dev 网格按最大 Youden J 选为 0.52 并在冻结 test 单次复核，见上文）。
-3. **下一步：万级 ANN 对比与 Agent 端到端评测**：构建 ≥10,000 chunks 压测池对比 FAISS ANN 与暴力 NumPy 的 Recall@10–延迟曲线；为 Agent 建立多工具、多步任务与拒答场景的端到端评测集。
+3. **已完成：万级 ANN 对比与 Agent 端到端评测**：在 11,137 真实文本块压测池上实测 NumPy 暴力、`IndexFlatIP` 与 `IndexIVFFlat`（`nlist=64`, 5 档 `nprobe`）的 Recall@10–延迟曲线与异常显式报错；建立 36 题 Agent 端到端 Function Calling 题库与评测器（规则先冻结 push 再跑），公开两轮严格指标、事后轨迹审计、运行间方差与实测 token 成本/ROI。
+4. **下一步候选（未实施，不虚报预期指标）**：① Agent 判分结构化（比对 `calculator` 工具返回值 + JSON `final_answer` 契约 + 语义拒答裁判）并在 dev 子集做判分器一致性校准；② 同会话检索去重缓存、工具返回片段瘦身与空结果早停，在保持完成率不下降的前提下做 token 降本 A/B；③ 未变更文档候选分块缓存，压缩增量索引剩余的 ~31 s 解析与去重开销。
 
 ## 参考与致谢
 
